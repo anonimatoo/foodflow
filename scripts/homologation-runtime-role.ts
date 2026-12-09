@@ -1,65 +1,113 @@
-import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { requireHomologationUrls } from "../src/lib/database-url";
 import { neonPool } from "../src/lib/neon-pool";
 import { candidateHomologationHost, foodflowProjectId, inspectNeon, neonManagement } from "./neon-management";
+import { createRuntimeRole, inspectRuntimeRole, missingRuntimeGrants, runtimeGrants, runtimeRole } from "./runtime-role-checks";
 
-const role = "foodflow_homolog_runtime";
 const branch = "br-shiny-thunder-bd95q170";
 const env = process.env;
+const diagnostic = process.argv.includes("--check");
+let stage = "configuração";
+let writeStarted = false;
+let committed = false;
+
+function safeCode(error: unknown) {
+  const code = (error as { code?: string })?.code;
+  if (code && /^[A-Z0-9_]{5,20}$/.test(code)) return code;
+  if (error instanceof Error) {
+    if (error.message === "Neon não negociou SCRAM-SHA-256-PLUS.") return "SCRAM_PLUS_AUSENTE";
+    const providerStatus = /^Neon API retornou HTTP (\d{3})\.$/.exec(error.message)?.[1];
+    if (providerStatus) return `HTTP_${providerStatus}`;
+  }
+  return undefined;
+}
 
 async function run() {
-  if (!env.NEON_API_KEY || !/^[a-fA-F0-9]{64}$/.test(env.FOODFLOW_RUNTIME_DB_PASSWORD ?? "")) {
-    throw new Error("Configure NEON_API_KEY e FOODFLOW_RUNTIME_DB_PASSWORD no terminal autorizado.");
-  }
+  const password = env.FOODFLOW_RUNTIME_DB_PASSWORD;
+  if (!env.NEON_API_KEY) throw new Error("NEON_API_KEY ausente.");
+
+  stage = "identidade da branch";
   const metadata = await inspectNeon(neonManagement(env.NEON_API_KEY), foodflowProjectId);
   if (metadata.homologation?.id !== branch || !metadata.endpoints.some(({ host }) => host === candidateHomologationHost)) {
-    throw new Error("A API Neon não confirmou a branch e o endpoint de homologação.");
+    throw new Error("A API Neon não confirmou a branch e o endpoint.");
   }
   const { direct } = requireHomologationUrls(env.DATABASE_MIGRATION_URL, env.DATABASE_URL, candidateHomologationHost);
-  if (new URL(direct).pathname !== "/neondb") throw new Error("Banco fora do escopo de homologação.");
-  const pool = neonPool(direct, { max: 1, connectionTimeoutMillis: 8_000 });
-  const client = await pool.connect().catch(async (error) => { await pool.end(); throw error; });
-  try {
-    await client.query("begin");
-    const { rows } = await client.query<{ exists: boolean }>("select exists(select from pg_roles where rolname = $1)", [role]);
-    if (rows[0].exists) throw new Error("O papel de runtime já existe. Confira seus privilégios e preserve a senha atual.");
-    const salt = randomBytes(16);
-    const salted = pbkdf2Sync(env.FOODFLOW_RUNTIME_DB_PASSWORD!, salt, 4096, 32, "sha256");
-    const clientKey = createHmac("sha256", salted).update("Client Key").digest();
-    const stored = createHash("sha256").update(clientKey).digest("base64");
-    const server = createHmac("sha256", salted).update("Server Key").digest("base64");
-    const verifier = `SCRAM-SHA-256$4096:${salt.toString("base64")}$${stored}:${server}`;
-    await client.query(`create role ${role} login nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls password '${verifier}'`);
-    await client.query(await readFile("scripts/homologation-runtime-grants.sql", "utf8"));
+  if (new URL(direct).pathname !== "/neondb") throw new Error("Banco fora do escopo.");
 
-    const restricted = new URL(direct);
-    restricted.username = role;
-    restricted.password = env.FOODFLOW_RUNTIME_DB_PASSWORD!;
-    await client.query("commit");
-    const appPool = neonPool(restricted.href, { max: 1, connectionTimeoutMillis: 8_000 });
+  stage = "autenticação administrativa";
+  const pool = neonPool(direct, { max: 1, connectionTimeoutMillis: 8_000 });
+  try {
+    const client = await pool.connect();
     try {
-      await appPool.query("select 1 from public.tenants limit 1");
-      const check = await appPool.query<{ safe: boolean }>(`select current_user = $1 and not rolsuper and not rolcreatedb
-        and not rolcreaterole and not rolbypassrls and not has_schema_privilege(current_user, 'public', 'CREATE')
-        and has_table_privilege(current_user, 'public.order_payments', 'INSERT')
-        and has_table_privilege(current_user, 'public.order_payments', 'UPDATE') as safe
-        from pg_roles where rolname = current_user`, [role]);
-      if (!check.rows[0]?.safe) throw new Error("O papel criado não passou na verificação de privilégios.");
-    } finally { await appPool.end(); }
-    console.log("Papel de runtime restrito criado e autenticado com TLS e channel binding.");
-  } catch (error) {
-    await client.query("rollback").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-    await pool.end();
+      stage = "privilégios do executor";
+      await client.query(diagnostic ? "begin read only" : "begin");
+      try {
+        const { rows: [admin] } = await client.query<{ name: string; createRole: boolean; superuser: boolean }>(`
+          select current_user as name, rolcreaterole as "createRole", rolsuper as superuser from pg_roles where rolname = current_user`);
+        const missing = await missingRuntimeGrants(client, admin.name, true);
+        console.log(JSON.stringify({ executor: { createRole: admin.createRole, superuser: admin.superuser, grantedMissing: missing } }));
+
+        stage = "inspeção do papel";
+        let role = await inspectRuntimeRole(client);
+        if (!role.exists && !diagnostic) {
+          if (!password || !/^[a-fA-F0-9]{64}$/.test(password)) {
+            console.error("Para criar o papel, configure FOODFLOW_RUNTIME_DB_PASSWORD com 64 caracteres hexadecimais.");
+            process.exitCode = 1;
+            return;
+          }
+          if ((!admin.createRole && !admin.superuser) || missing.length) {
+            console.error("O executor não pode criar o papel e aplicar todos os privilégios.");
+            process.exitCode = 1;
+            return;
+          }
+          stage = "CREATE ROLE";
+          writeStarted = true;
+          await createRuntimeRole(client, password);
+          stage = "GRANT";
+          await client.query(await runtimeGrants());
+          stage = "verificação dos privilégios antes do COMMIT";
+          role = await inspectRuntimeRole(client);
+          if (!role.exists || !role.ready) {
+            console.log(JSON.stringify({ papel: role }));
+            throw new Error("Privilégios insuficientes ou excessivos.");
+          }
+          stage = "commit";
+          await client.query("commit");
+          committed = true;
+        }
+        console.log(JSON.stringify({ papel: role }));
+        if (!role.exists) { process.exitCode = 1; return; }
+        if (!role.ready) process.exitCode = 1;
+      } finally {
+        if (!committed) await client.query("rollback").catch(() => {});
+      }
+    } finally { client.release(); }
+  } finally { await pool.end(); }
+
+  stage = "autenticação do papel de runtime";
+  if (!password) {
+    console.log("Autenticação do runtime: não executada, FOODFLOW_RUNTIME_DB_PASSWORD ausente.");
+    process.exitCode = 1;
+    return;
   }
+  const restricted = new URL(direct);
+  restricted.username = runtimeRole;
+  restricted.password = password;
+  const app = neonPool(restricted.href, { max: 1, connectionTimeoutMillis: 8_000 });
+  try {
+    const result = await app.query<{ role_ok: boolean }>("select current_user = $1 as role_ok", [runtimeRole]);
+    if (!result.rows[0]?.role_ok) throw new Error("Identidade de runtime incompatível.");
+    console.log("Autenticação do runtime: aprovada com TLS e SCRAM-SHA-256-PLUS.");
+    stage = "leitura como runtime";
+    await app.query("select 1 from public.tenants limit 1");
+    console.log("Leitura de tenants: aprovada.");
+  } finally { await app.end(); }
 }
 
 try { await run(); } catch (error) {
-  const message = error instanceof Error ? error.message : "";
-  console.error(/^(Configure NEON_API_KEY|A API Neon não confirmou|Banco fora do escopo|O papel de runtime já existe|O papel criado não passou)/.test(message)
-    ? message : "Falha ao preparar ou verificar o papel. Confira o estado no Neon e preserve o Hyperdrive atual.");
+  const code = safeCode(error);
+  console.error(`Falha na etapa ${stage}${code ? ` (${code})` : ""}.`);
+  if (stage === "configuração") console.error("Confira NEON_API_KEY e, para criar o papel, FOODFLOW_RUNTIME_DB_PASSWORD.");
+  if (committed) console.error("O COMMIT foi confirmado. O papel permanece criado e a senha não será redefinida.");
+  else if (writeStarted) console.error("O COMMIT não foi confirmado. Execute db:runtime-role:check antes de tentar novamente.");
   process.exitCode = 1;
 }

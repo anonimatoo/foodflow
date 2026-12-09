@@ -28,7 +28,8 @@
     "homologacao:diagnostico": "tsx scripts/homologation-diagnostics.ts",
     "db:runtime-role": "tsx scripts/homologation-runtime-role.ts",
     "worker:homologacao:dry-run": "wrangler deploy --config wrangler.homologacao.jsonc --dry-run",
-    "worker:homologacao:segredos": "tsx scripts/homologation-worker-secrets.ts"
+    "worker:homologacao:segredos": "tsx scripts/homologation-worker-secrets.ts",
+    "db:runtime-role:check": "tsx scripts/homologation-runtime-role.ts --check"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",

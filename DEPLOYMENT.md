@@ -98,3 +98,23 @@ Use o terminal Kali já autenticado, com acesso ao projeto Neon `tiny-paper-7349
 6. No terminal autorizado, execute `npm run cloudflare:verify` com `CLOUDFLARE_HOMOLOGATION_URL` e o segredo de diagnóstico. O verificador exige a página FoodFlow, o binding funcional, o schema e o papel restrito. Valide cadastro, sessão e isolamento com dois restaurantes de teste. Configure o callback e o webhook no sandbox e habilite Pix/cartão de teste somente após confirmar o OAuth, o segredo e os dados do sandbox. Envie um evento de teste assinado para verificar a entrega. As rotas constam na configuração versionada. Não ative eventos ou contas de produção.
 
 O Workers Free publica 100 mil requisições diárias, 10 ms de CPU por requisição HTTP e 128 MB de memória por isolate. Verifique métricas da conta após o deploy. O tamanho do pacote em dry-run não verifica CPU ou memória reais.
+
+### Diagnosticar o papel sem alterar o Neon
+
+No Kali, mantenha as variáveis protegidas já configuradas e, no checkout atualizado, execute:
+
+```sh
+git pull --ff-only origin feature/fundacao
+npm run db:runtime-role:check
+```
+
+O diagnóstico usa a branch confirmada, consulta atributos efetivos do executor e do papel em uma transação somente leitura, compara os privilégios com o arquivo de concessões e tenta autenticar separadamente com `FOODFLOW_RUNTIME_DB_PASSWORD`. Ele apresenta a etapa e o SQLSTATE, quando disponível, sem imprimir a senha ou strings de conexão. Uma falha após o COMMIT pode deixar o papel criado. Se ele já existir, o provisionamento apenas verifica seu estado e tenta autenticar. Nenhum dos comandos redefine senhas ou altera os privilégios de um papel existente.
+
+Se o diagnóstico informar que o papel está ausente e que o executor pode criar papéis e conceder todos os privilégios, execute:
+
+```sh
+npm run db:runtime-role
+npm run db:runtime-role:check
+```
+
+Se a etapa `CREATE ROLE` devolver `42501`, confira as permissões do executor no Neon. Se a etapa `GRANT` falhar, confira a lista de privilégios sem autoridade de concessão e o schema existente. Se o papel já existir e a autenticação devolver `28P01`, confirme no gerenciador se a senha usada é a do papel existente. Em caso de dúvida, mantenha o Hyperdrive atual e compartilhe apenas o relatório redigido.
