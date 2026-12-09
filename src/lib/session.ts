@@ -36,5 +36,5 @@ export async function endSession() {
   const jar = await cookies();
   const token = jar.get(cookieName)?.value;
   if (token) await db().delete(sessions).where(eq(sessions.tokenHash, digest(token)));
-  jar.delete(cookieName);
+  jar.set(cookieName, "", { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: 0 });
 }

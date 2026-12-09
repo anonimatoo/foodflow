@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   agentRules: false,
+  devIndicators: false,
+  logging: { incomingRequests: { ignore: [/^\/api\/mercado-pago\/callback(?:\?|$)/] } },
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
   async headers() {

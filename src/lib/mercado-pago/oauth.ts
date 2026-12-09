@@ -1,0 +1,116 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { MercadoPagoConfig, OAuth } from "mercadopago";
+import { z } from "zod";
+import { db } from "../db";
+import { memberships, paymentIntegrations, paymentOAuthStates } from "../schema";
+import { encryptSellerTokens } from "./encryption";
+
+export const callbackPath = "/api/mercado-pago/callback";
+
+export function sandboxOAuthSettings() {
+  const { MP_ENVIRONMENT, MP_TEST_ACCESS_TOKEN, MP_CLIENT_ID, MP_CLIENT_SECRET, MP_REDIRECT_URI, TOKEN_ENCRYPTION_KEY, APP_URL } = process.env;
+  if (MP_ENVIRONMENT !== "sandbox" || !MP_TEST_ACCESS_TOKEN?.startsWith("TEST-") || !MP_CLIENT_ID ||
+      !MP_CLIENT_SECRET || !MP_REDIRECT_URI || !APP_URL || !TOKEN_ENCRYPTION_KEY ||
+      !/^[a-f0-9]{64}$/i.test(TOKEN_ENCRYPTION_KEY)) return;
+  try {
+    const app = new URL(APP_URL);
+    if (app.protocol !== "https:" || app.username || app.password || app.pathname !== "/" || app.search || app.hash ||
+      MP_REDIRECT_URI !== new URL(callbackPath, app).href) return;
+  } catch {
+    return;
+  }
+  return {
+    client: new OAuth(new MercadoPagoConfig({ accessToken: MP_TEST_ACCESS_TOKEN, options: { timeout: 8000 } })),
+    clientId: MP_CLIENT_ID,
+    clientSecret: MP_CLIENT_SECRET,
+    redirectUri: MP_REDIRECT_URI,
+    encryptionKey: Buffer.from(TOKEN_ENCRYPTION_KEY, "hex"),
+  };
+}
+
+const hashState = (state: string) => createHash("sha256").update(state).digest("hex");
+
+export async function beginOAuth(tenantId: string, ownerId: string, settings: NonNullable<ReturnType<typeof sandboxOAuthSettings>>) {
+  const state = randomBytes(32).toString("hex");
+  const row = {
+    stateHash: hashState(state), ownerId, tenantId,
+    expiresAt: sql`now() + interval '10 minutes'`,
+  };
+  await db().insert(paymentOAuthStates).values(row).onConflictDoUpdate({
+    target: paymentOAuthStates.tenantId,
+    set: { ...row, consumedAt: null },
+  });
+  return settings.client.getAuthorizationURL({
+    options: { client_id: settings.clientId, redirect_uri: settings.redirectUri, state },
+  });
+}
+
+export async function claimOAuthState(ownerId: string, state: string) {
+  if (!/^[0-9a-f]{64}$/.test(state)) return;
+  const [authorization] = await db().update(paymentOAuthStates).set({ consumedAt: sql`now()` })
+    .where(and(eq(paymentOAuthStates.stateHash, hashState(state)), eq(paymentOAuthStates.ownerId, ownerId),
+      gt(paymentOAuthStates.expiresAt, sql`now()`), isNull(paymentOAuthStates.consumedAt)))
+    .returning();
+  return authorization;
+}
+
+const sandboxSeller = z.object({
+  access_token: z.string().startsWith("TEST-"),
+  refresh_token: z.string().min(1),
+  user_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  expires_in: z.number().int().positive().max(365 * 24 * 60 * 60),
+  live_mode: z.literal(false),
+  token_type: z.string().regex(/^bearer$/i),
+});
+
+export async function saveSellerConnection(
+  authorization: typeof paymentOAuthStates.$inferSelect,
+  key: Buffer,
+  response: unknown,
+) {
+  const seller = sandboxSeller.safeParse(response);
+  if (!seller.success) return false;
+  const { tenantId, stateHash, ownerId } = authorization;
+  const tokens = {
+    accessToken: seller.data.access_token,
+    refreshToken: seller.data.refresh_token,
+  };
+  const values = {
+    providerSellerId: String(seller.data.user_id),
+    encryptedTokens: encryptSellerTokens(key, tenantId, tokens),
+    expiresAt: new Date(Date.now() + seller.data.expires_in * 1000),
+    connectedAt: new Date(),
+  };
+
+  return db().transaction(async (tx) => {
+    const [owner] = await tx.select().from(memberships)
+      .where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, ownerId), eq(memberships.role, "owner")))
+      .for("share");
+    if (!owner) return false;
+
+    const [state] = await tx.delete(paymentOAuthStates)
+      .where(and(eq(paymentOAuthStates.stateHash, stateHash), eq(paymentOAuthStates.tenantId, tenantId),
+        eq(paymentOAuthStates.ownerId, ownerId), isNotNull(paymentOAuthStates.consumedAt), gt(paymentOAuthStates.expiresAt, sql`now()`)))
+      .returning({ stateHash: paymentOAuthStates.stateHash });
+    if (!state) return false;
+    await tx.insert(paymentIntegrations).values({ ...values, tenantId, environment: "sandbox" })
+      .onConflictDoUpdate({ target: [paymentIntegrations.tenantId, paymentIntegrations.environment], set: values });
+    return true;
+  });
+}
+
+export async function getSandboxConnection(tenantId: string) {
+  const [connection] = await db().select({ expiresAt: paymentIntegrations.expiresAt })
+    .from(paymentIntegrations)
+    .where(and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox")));
+  return connection;
+}
+
+export async function removeSandboxConnection(tenantId: string) {
+  await db().transaction(async (tx) => {
+    await tx.delete(paymentOAuthStates).where(eq(paymentOAuthStates.tenantId, tenantId));
+    await tx.delete(paymentIntegrations).where(
+      and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox")));
+  });
+}

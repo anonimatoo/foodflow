@@ -5,9 +5,9 @@ import { notFound, redirect } from "next/navigation";
 import { authenticate, createRestaurant } from "@/lib/accounts";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
 import { db } from "@/lib/db";
-import { products } from "@/lib/schema";
+import { products, tenantSettings } from "@/lib/schema";
 import { endSession, requireUser, startSession } from "@/lib/session";
-import { credentials, productInput, registration } from "@/lib/validation";
+import { brandingInput, credentials, productInput, registration } from "@/lib/validation";
 
 export type FormState = { error?: string; message?: string };
 
@@ -57,4 +57,23 @@ export async function addProduct(slug: string, _: FormState, form: FormData): Pr
   revalidatePath(`/painel/${slug}`);
   revalidatePath(`/cardapio/${slug}`);
   return { message: "Produto cadastrado." };
+}
+
+export async function saveBranding(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const access = await restaurantAccess(await requireUser(), slug);
+  if (!access || !mayEditMenu(access.role)) notFound();
+  const input = brandingInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: "Revise as URLs HTTPS e informe o WhatsApp com código do país e DDD." };
+  const settings = {
+    logoUrl: input.data.logoUrl || null,
+    bannerUrl: input.data.bannerUrl || null,
+    brandColor: input.data.brandColor,
+    whatsapp: input.data.whatsapp || null,
+  };
+  await db().insert(tenantSettings).values({ tenantId: access.tenant.id, ...settings })
+    .onConflictDoUpdate({ target: tenantSettings.tenantId, set: settings });
+  revalidatePath(`/painel/${slug}`);
+  revalidatePath(`/cardapio/${slug}`);
+  revalidatePath(`/checkout/${slug}`);
+  return { message: "Identidade visual salva." };
 }

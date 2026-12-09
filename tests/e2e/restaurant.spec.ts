@@ -20,9 +20,22 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.getByLabel("Descrição").fill("Pão brioche e queijo");
   await page.getByLabel("Preço em reais").fill("32,90");
   await page.getByRole("button", { name: "Cadastrar produto" }).click();
-  await expect(page.getByRole("status")).toHaveText("Produto cadastrado.");
+  await expect(page.getByText("Produto cadastrado.", { exact: true })).toBeVisible();
+  await page.getByLabel("WhatsApp público").fill("+55 (11) 98765-4321");
+  await page.getByRole("button", { name: "Salvar identidade visual" }).click();
+  await expect(page.getByText("Identidade visual salva.", { exact: true })).toBeVisible();
+  await expect(page.getByText("A configuração do sandbox está pendente.")).toBeVisible();
   await page.getByRole("link", { name: "Ver cardápio" }).click();
   await expect(page.getByRole("heading", { name: "Hambúrguer artesanal" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Falar pelo WhatsApp" })).toHaveAttribute("href", "https://wa.me/5511987654321");
+
+  await page.getByRole("button", { name: "Adicionar uma unidade de Hambúrguer artesanal" }).click();
+  await page.getByRole("button", { name: "Adicionar uma unidade de Hambúrguer artesanal" }).click();
+  await page.getByRole("link", { name: "Ver carrinho · 2 itens" }).click();
+  await expect(page).toHaveURL("/checkout/bistro-verde");
+  await page.reload();
+  await page.getByRole("button", { name: "Conferir itens e preços" }).click();
+  await expect(page.getByText("Subtotal")).toContainText("65,80");
 
   const other = await browser.newPage({ viewport: { width: 375, height: 812 } });
   await register(other, "bistro-azul", "Bistrô Azul");
@@ -33,6 +46,8 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   expect(await other.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await other.goto("/cardapio/bistro-azul");
   await expect(other.getByText("O restaurante ainda não publicou produtos.")).toBeVisible();
+  await other.goto("/checkout/bistro-azul");
+  await expect(other.getByText("Seu carrinho está vazio.")).toBeVisible();
   await other.close();
 
   await page.goto("/painel");

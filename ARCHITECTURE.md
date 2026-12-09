@@ -5,3 +5,9 @@ O App Router renderiza o site público e o painel. As Server Actions validam ent
 Restaurantes e contas são criados em uma transação com a associação de proprietário. O painel resolve o estabelecimento pela associação do usuário autenticado e usa o identificador resultante para consultar ou gravar produtos. O cardápio resolve o estabelecimento pela URL pública.
 
 Preços são inteiros em centavos. Imagens são URLs HTTPS fornecidas pelo restaurante e carregadas pelo navegador. A interface usa Tailwind e Lucide.
+
+O carrinho usa armazenamento por sessão do navegador e por endereço do cardápio. A revisão envia apenas IDs e quantidades. O servidor rejeita itens fora do restaurante, aplica os limites de quantidade e recalcula subtotais com os preços do banco.
+
+O módulo de pedidos grava snapshots e aloca a numeração em transação. A solicitação repetida com a mesma chave recupera o registro anterior. Uma alteração do valor conferido pede nova revisão. A operação está coberta no banco e ainda não está exposta para finalizar compras no checkout.
+
+O módulo OAuth processa somente o sandbox e vincula o vendedor ao estabelecimento. A conexão é um passo de configuração e a conciliação financeira continua pendente.

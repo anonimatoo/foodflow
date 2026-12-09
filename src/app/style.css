@@ -47,3 +47,14 @@ input, textarea { width: 100%; padding: .6rem .7rem; background: white; color: v
 .menu-item strong { display: inline-block; margin-top: .6rem; color: var(--green); }
 footer { margin-top: 2rem; }
 @media (max-width: 680px) { .hero, .panel-grid, .menu-grid { grid-template-columns: 1fr; } .hero { margin-block: 2rem; } }
+.quantity { display: inline-flex; align-items: center; gap: .6rem; }
+.quantity .button { padding: .5rem; min-width: 44px; }
+.cart-bar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; background: #f8fafc; padding-block: .75rem; }
+.quote-total { display: flex; justify-content: space-between; margin-block: 1rem; }
+.branding-panel { margin-block: 1rem 2rem; }
+.restaurant-brand { border-block-start: 4px solid #047857; border-radius: 12px; }
+.restaurant-brand > .heading { padding: .75rem 0; }
+.restaurant-identity { display: flex; align-items: center; gap: .75rem; }
+.restaurant-logo { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; }
+.restaurant-banner { width: 100%; max-height: 230px; aspect-ratio: 4 / 1; object-fit: cover; border-radius: 0 0 10px 10px; }
+input[type="color"] { min-height: 44px; }

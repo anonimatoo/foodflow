@@ -36,3 +36,19 @@ export const productInput = z.object({
   price: z.string().trim().transform(priceInCents).pipe(z.number().int().positive()),
   imageUrl: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(1024)]),
 });
+
+export const cartInput = z.array(z.object({
+  productId: z.uuid(),
+  quantity: z.number().int().min(1).max(20),
+})).min(1).max(40).refine(
+  (items) => new Set(items.map((item) => item.productId)).size === items.length,
+);
+
+const optionalImage = z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(1024)]);
+export const brandingInput = z.object({
+  logoUrl: optionalImage,
+  bannerUrl: optionalImage,
+  brandColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+  whatsapp: z.string().max(24).transform((value) => value.replace(/[+()\s-]/g, ""))
+    .pipe(z.union([z.literal(""), z.string().regex(/^55[1-9]{2}[0-9]{8,9}$/)])),
+});

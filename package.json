@@ -20,6 +20,7 @@
   "dependencies": {
     "drizzle-orm": "0.45.4",
     "lucide-react": "1.89.0",
+    "mercadopago": "3.7.0",
     "next": "16.5.1",
     "pg": "8.23.1",
     "react": "19.3.1",
@@ -41,5 +42,10 @@
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }

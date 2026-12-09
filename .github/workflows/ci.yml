@@ -1,7 +1,7 @@
 name: Validação
 on:
   push:
-    branches: [main, homologacao, "feature/**"]
+    branches: [main, homologacao]
   pull_request:
     branches: [main, homologacao]
 permissions:

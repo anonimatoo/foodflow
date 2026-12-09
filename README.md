@@ -2,7 +2,7 @@
 
 Plataforma de pedidos e gestão de restaurantes. O desenvolvimento é versionado neste repositório.
 
-A fundação inclui cadastro de restaurantes, sessões, acesso por estabelecimento, cadastro de produtos e cardápio público em português e BRL.
+A fundação inclui cadastro de restaurantes, sessões, acesso por estabelecimento, cadastro de produtos, cardápio público, carrinho temporário e conferência de preços no servidor, em português e BRL.
 
 ## Desenvolvimento
 

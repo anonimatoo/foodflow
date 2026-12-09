@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addProduct, login, register } from "./actions";
+import { addProduct, login, register, saveBranding } from "./actions";
 
 export function AccountForm({ signup = false }: { signup?: boolean }) {
   const [state, action, pending] = useActionState(signup ? register : login, {});
@@ -29,5 +29,22 @@ export function ProductForm({ slug }: { slug: string }) {
     {state.error && <p className="error" role="alert">{state.error}</p>}
     {state.message && <p role="status">{state.message}</p>}
     <button className="button" disabled={pending}>{pending ? "Salvando…" : "Cadastrar produto"}</button>
+  </form>;
+}
+
+export function BrandingForm({ slug, settings }: {
+  slug: string;
+  settings?: { logoUrl: string | null; bannerUrl: string | null; brandColor: string; whatsapp: string | null };
+}) {
+  const [state, action, pending] = useActionState(saveBranding.bind(null, slug), {});
+  return <form action={action} className="form">
+    <label>URL HTTPS do logotipo<input name="logoUrl" type="url" defaultValue={settings?.logoUrl ?? ""} maxLength={1024} /></label>
+    <label>URL HTTPS do banner<input name="bannerUrl" type="url" defaultValue={settings?.bannerUrl ?? ""} maxLength={1024} /></label>
+    <label>Cor da marca<input name="brandColor" type="color" defaultValue={settings?.brandColor ?? "#047857"} /></label>
+    <label>WhatsApp público<small>Use o formato +55, DDD e número. Deixe em branco para ocultar.</small>
+      <input name="whatsapp" type="tel" defaultValue={settings?.whatsapp ?? ""} maxLength={24} /></label>
+    {state.error && <p className="error" role="alert">{state.error}</p>}
+    {state.message && <p role="status">{state.message}</p>}
+    <button className="button" disabled={pending}>{pending ? "Salvando…" : "Salvar identidade visual"}</button>
   </form>;
 }
