@@ -1,0 +1,92 @@
+import { createHash, randomUUID } from "node:crypto";
+import { and, desc, eq, or } from "drizzle-orm";
+import { imageSize } from "image-size";
+import { z } from "zod";
+import { db } from "./db";
+import { menuAssets, orderItems, products, tenantSettings } from "./schema";
+
+const maxBytes = 768 * 1024;
+const maxPixels = 12_000_000;
+
+export function mediaConfig() {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
+  if (!CLOUDINARY_CLOUD_NAME || !/^[a-z0-9-]{1,80}$/.test(CLOUDINARY_CLOUD_NAME) || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) return;
+  return { cloud: CLOUDINARY_CLOUD_NAME, key: CLOUDINARY_API_KEY, secret: CLOUDINARY_API_SECRET };
+}
+
+export async function validateMenuPhoto(file: File) {
+  const mime = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+  if (!file.size || file.size > maxBytes || !(file.type in mime)) return false;
+  try {
+    const info = imageSize(new Uint8Array(await file.arrayBuffer()));
+    return info.type === mime[file.type as keyof typeof mime] && info.width > 0 && info.height > 0 &&
+      info.width * info.height <= maxPixels && info.width <= 6000 && info.height <= 6000;
+  } catch { return false; }
+}
+
+async function cloudinaryRequest(config: NonNullable<ReturnType<typeof mediaConfig>>, command: "upload" | "destroy",
+  fields: Record<string, string>, file?: File) {
+  const params = { ...fields, timestamp: String(Math.floor(Date.now() / 1000)) };
+  const data = new FormData();
+  const signed = Object.entries(params).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    .map(([key, value]) => `${key}=${value}`).join("&");
+  for (const [key, value] of Object.entries(params)) data.set(key, value);
+  data.set("signature", createHash("sha256").update(signed + config.secret).digest("hex"));
+  data.set("api_key", config.key);
+  if (file) data.set("file", file, "foodflow-image");
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${config.cloud}/image/${command}`, {
+    body: data, method: "POST", signal: AbortSignal.timeout(15000), redirect: "error",
+  });
+  if (!response.ok) throw new Error("Falha no serviço de imagens.");
+  return response.json() as Promise<unknown>;
+}
+
+export async function listMenuAssets(tenantId: string) {
+  return db().select().from(menuAssets).where(eq(menuAssets.tenantId, tenantId)).orderBy(desc(menuAssets.createdAt)).limit(40);
+}
+
+export async function uploadMenuAsset(tenantId: string, file: File) {
+  const config = mediaConfig();
+  if (!config || !await validateMenuPhoto(file)) return false;
+  const adminAssets = await listMenuAssets(tenantId);
+  if (adminAssets.length >= 40) return false;
+  const id = randomUUID();
+  const publicId = `foodflow/${tenantId}/${id}`;
+  const value = await cloudinaryRequest(config, "upload", {
+    public_id: publicId, overwrite: "false", format: "webp", transformation: "c_limit,w_1600,h_1600,q_auto:good",
+  }, file);
+  try {
+    const info = z.object({ public_id: z.literal(publicId), format: z.literal("webp"), version: z.number().int().positive() }).parse(value);
+    const origin = `https://res.cloudinary.com/${config.cloud}/image/upload`;
+    await db().insert(menuAssets).values({
+      id, tenantId, publicId, url: `${origin}/v${info.version}/${publicId}.webp`,
+      thumbnailUrl: `${origin}/c_fill,w_320,h_180,q_auto/v${info.version}/${publicId}.webp`,
+    });
+  } catch {
+    await cloudinaryRequest(config, "destroy", { public_id: publicId, invalidate: "true" }).catch(() => {});
+    throw new Error("Falha ao registrar a imagem.");
+  }
+  return true;
+}
+
+export async function deleteMenuAsset(tenantId: string, id: string) {
+  const config = mediaConfig();
+  if (!config) return false;
+  const [asset] = await db().select().from(menuAssets).where(and(eq(menuAssets.id, id), eq(menuAssets.tenantId, tenantId)));
+  if (!asset) return false;
+  const urls = [asset.url, asset.thumbnailUrl];
+  const [product, brand, pastItem] = await Promise.all([
+    db().select({ id: products.id }).from(products).where(and(eq(products.tenantId, tenantId),
+      or(...urls.map((url) => eq(products.imageUrl, url))))).limit(1),
+    db().select({ id: tenantSettings.tenantId }).from(tenantSettings).where(and(eq(tenantSettings.tenantId, tenantId),
+      or(...urls.flatMap((url) => [eq(tenantSettings.logoUrl, url), eq(tenantSettings.bannerUrl, url)])))).limit(1),
+    db().select({ id: orderItems.id }).from(orderItems).where(and(eq(orderItems.tenantId, tenantId),
+      or(...urls.map((url) => eq(orderItems.imageUrl, url))))).limit(1),
+  ]);
+  if (product.length || brand.length || pastItem.length) return false;
+  const response = await cloudinaryRequest(config, "destroy", { public_id: asset.publicId, invalidate: "true" });
+  const deleted = z.object({ result: z.enum(["ok", "not found"]) }).safeParse(response);
+  if (!deleted.success) return false;
+  await db().delete(menuAssets).where(and(eq(menuAssets.tenantId, tenantId), eq(menuAssets.id, id)));
+  return true;
+}

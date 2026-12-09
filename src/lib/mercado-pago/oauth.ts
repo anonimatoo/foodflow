@@ -57,6 +57,7 @@ export async function claimOAuthState(ownerId: string, state: string) {
 
 const sandboxSeller = z.object({
   access_token: z.string().startsWith("TEST-"),
+  public_key: z.string().optional(),
   refresh_token: z.string().min(1),
   user_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   expires_in: z.number().int().positive().max(365 * 24 * 60 * 60),
@@ -78,6 +79,7 @@ export async function saveSellerConnection(
   };
   const values = {
     providerSellerId: String(seller.data.user_id),
+    publicKey: seller.data.public_key?.startsWith("TEST-") ? seller.data.public_key : null,
     encryptedTokens: encryptSellerTokens(key, tenantId, tokens),
     expiresAt: new Date(Date.now() + seller.data.expires_in * 1000),
     connectedAt: new Date(),

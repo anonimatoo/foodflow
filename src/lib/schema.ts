@@ -1,5 +1,6 @@
+import type { OptionGroup, OptionSelection } from "./product-options";
 import { sql } from "drizzle-orm";
-import { bigint, check, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, bigint, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 export const restaurantRole = pgEnum("restaurant_role", ["owner", "manager", "attendant", "cashier", "kitchen", "driver"]);
 
@@ -39,6 +40,19 @@ export const loginLimits = pgTable("login_limits", {
   resetAt: timestamp({ withTimezone: true }).notNull(),
 }, (table) => [index("login_limit_expiry_idx").on(table.resetAt)]);
 
+export const menuCategories = pgTable("menu_categories", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  parentId: uuid(),
+  name: text().notNull(),
+  sortOrder: integer().notNull().default(0),
+}, (table) => [
+  unique("menu_category_tenant_id").on(table.tenantId, table.id),
+  unique("menu_category_sibling_name").on(table.tenantId, table.parentId, table.name).nullsNotDistinct(),
+  foreignKey({ columns: [table.tenantId, table.parentId], foreignColumns: [table.tenantId, table.id] }),
+  check("menu_category_not_own_parent", sql`${table.parentId} is distinct from ${table.id}`),
+]);
+
 export const products = pgTable("products", {
   id: uuid().primaryKey().defaultRandom(),
   tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
@@ -46,8 +60,28 @@ export const products = pgTable("products", {
   description: text().notNull(),
   priceCents: integer().notNull(),
   imageUrl: text(),
+  categoryId: uuid(),
+  ingredients: text().notNull().default(""),
+  isActive: boolean().notNull().default(true),
+  featured: boolean().notNull().default(false),
+  sortOrder: integer().notNull().default(0),
+  stock: integer(),
+  promotionalPriceCents: integer(),
+  promoStartsAt: timestamp({ withTimezone: true }),
+  promoEndsAt: timestamp({ withTimezone: true }),
+  optionGroups: jsonb().$type<OptionGroup[]>().notNull().default([]),
+  comboItems: jsonb().$type<string[]>().notNull().default([]),
 }, (table) => [
   index("product_tenant_idx").on(table.tenantId),
+  index("product_menu_listing_idx").on(table.tenantId, table.isActive, table.sortOrder),
+  foreignKey({ columns: [table.tenantId, table.categoryId], foreignColumns: [menuCategories.tenantId, menuCategories.id] }),
+  check("product_stock_nonnegative", sql`${table.stock} >= 0`),
+  check("product_promo_valid", sql`(
+    (${table.promotionalPriceCents} is null and ${table.promoStartsAt} is null and ${table.promoEndsAt} is null)
+    or
+    (${table.promotionalPriceCents} is not null and ${table.promotionalPriceCents} > 0 and ${table.promotionalPriceCents} < ${table.priceCents}
+      and ${table.promoStartsAt} is not null and ${table.promoEndsAt} is not null and ${table.promoStartsAt} < ${table.promoEndsAt})
+  )`),
   unique("product_tenant_id_unique").on(table.tenantId, table.id),
   check("product_price_positive", sql`${table.priceCents} > 0`),
 ]);
@@ -76,7 +110,16 @@ export const orders = pgTable("orders", {
   operationalStatus: operationalState().notNull().default("awaiting_payment"),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
+  checkout: jsonb().$type<{
+    customerName: string; email: string; phone: string; modality: "pickup" | "delivery"; address: string;
+    shopName: string; legalName: string; cnpj: string; preparationMinutes: number; termsVersion: string;
+  }>(),
+  deliveryFeeCents: integer().notNull().default(0),
+  discountCents: bigint({ mode: "number" }).notNull().default(0),
+  totalCents: bigint({ mode: "number" }),
 }, (table) => [
+  check("order_total_consistent", sql`${table.deliveryFeeCents} >= 0 and ${table.discountCents} >= 0
+    and (${table.totalCents} is null or (${table.totalCents} > 0 and ${table.totalCents} = ${table.subtotalCents} + ${table.deliveryFeeCents} - ${table.discountCents}))`),
   check("order_subtotal_positive", sql`${table.subtotalCents} > 0`),
   check("order_expiry_after_creation", sql`${table.expiresAt} > ${table.createdAt}`),
   unique("order_tenant_id_unique").on(table.tenantId, table.id),
@@ -90,6 +133,12 @@ export const orderItems = pgTable("order_items", {
   orderId: uuid().notNull(),
   productId: uuid().notNull(),
   productName: text().notNull(),
+  description: text(),
+  imageUrl: text(),
+  notes: text(),
+  listPriceCents: integer(),
+  options: jsonb().$type<OptionSelection[]>().notNull().default([]),
+  comboItems: jsonb().$type<string[]>().notNull().default([]),
   unitPriceCents: integer().notNull(),
   quantity: integer().notNull(),
 }, (table) => [
@@ -106,7 +155,12 @@ export const tenantSettings = pgTable("tenant_settings", {
   bannerUrl: text(),
   brandColor: text().notNull().default("#047857"),
   whatsapp: text(),
+  preparationMinutes: integer(),
+  deliveryFeeCents: integer(),
+  minimumCents: integer().notNull().default(0),
+  serviceHours: jsonb().$type<{ days: number[]; opening: string; closing: string }>(),
 }, (table) => [
+  check("restaurant_delivery_rules", sql`${table.minimumCents} >= 0 and ${table.deliveryFeeCents} >= 0 and ${table.preparationMinutes} between 1 and 720`),
   check("tenant_brand_color_hex", sql`${table.brandColor} ~ '^#[0-9A-Fa-f]{6}$'`),
   check("tenant_whatsapp_brazil", sql`${table.whatsapp} ~ '^55[1-9][1-9][0-9]{8,9}$'`),
 ]);
@@ -116,6 +170,7 @@ export const paymentIntegrations = pgTable("payment_integrations", {
   environment: text().notNull(),
   providerSellerId: text().notNull(),
   encryptedTokens: text().notNull(),
+  publicKey: text(),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
   connectedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -132,4 +187,44 @@ export const paymentOAuthStates = pgTable("payment_oauth_states", {
 }, (table) => [
   unique("payment_oauth_pending_tenant").on(table.tenantId),
   index("payment_oauth_expiry_idx").on(table.expiresAt),
+]);
+
+export const orderPayments = pgTable("order_payments", {
+  tenantId: uuid().notNull(),
+  orderId: uuid().primaryKey(),
+  sellerId: text().notNull(),
+  method: text().$type<"pix" | "card">().notNull().default("pix"),
+  providerPaymentId: text().unique(),
+  pixCode: text(),
+  providerUpdatedAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
+  check("order_payment_method", sql`${table.method} in ('pix', 'card')`),
+]);
+
+export const menuAssets = pgTable("menu_assets", {
+  id: uuid().primaryKey(),
+  tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  publicId: text().notNull().unique(),
+  url: text().notNull(),
+  thumbnailUrl: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("menu_asset_tenant_idx").on(table.tenantId, table.createdAt)]);
+
+export const messageBudgets = pgTable("message_budgets", {
+  tenantId: uuid().primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
+  monthlyMicros: bigint({ mode: "number" }).notNull().default(0),
+  allowPaid: boolean().notNull().default(false),
+}, (table) => [check("message_budget_nonnegative", sql`${table.monthlyMicros} >= 0`)]);
+
+export const messageReservations = pgTable("message_reservations", {
+  tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  eventHash: text().notNull(),
+  billingMonth: text().notNull(),
+  micros: bigint({ mode: "number" }).notNull(),
+  state: text().$type<"reserved" | "consumed" | "released">().notNull().default("reserved"),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.eventHash] }),
+  index("messages_by_billing_month").on(table.tenantId, table.billingMonth),
+  check("message_reservation_valid", sql`${table.micros} >= 0 and ${table.state} in ('reserved', 'consumed', 'released')`),
 ]);

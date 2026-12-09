@@ -1,18 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+import type { selectedOptions } from "@/lib/product-options";
+import type { z } from "zod";
 import { formatPrice } from "@/lib/money";
 import { useCart } from "../../cart";
-import { reviewCart } from "../actions";
+import { reviewCart, submitCheckout } from "../actions";
 
-export function Review({ slug }: { slug: string }) {
-  const { items } = useCart(slug);
+type Props = {
+  slug: string;
+  pix: boolean;
+  card: boolean;
+  deliveryFee: number | null;
+  minimum: number;
+  preparationMinutes: number | null;
+  requestId: string;
+};
+
+export function Review(props: Props) {
+  const { items, change, setNotes } = useCart(props.slug);
   const itemKey = JSON.stringify(items);
-  return <Quote key={itemKey} slug={slug} items={items} />;
+  return <>
+    {items.length > 0 && <div className="form">{items.map((item, index) => <div key={item.productId}>
+      <div className="actions">
+        <span>Item {index + 1} · {item.quantity} {item.quantity === 1 ? "unidade" : "unidades"}</span>
+        <button className="button secondary" type="button" onClick={() => change(item.productId, -1)} aria-label={`Remover unidade do item ${index + 1}`}>−</button>
+      </div>
+      <label>Observação do item {index + 1}<textarea maxLength={200} defaultValue={item.notes} onBlur={(event) => {
+        if (event.currentTarget.value !== (item.notes ?? "")) setNotes(item.productId, event.currentTarget.value);
+      }} /></label>
+    </div>)}</div>}
+    <Quote key={itemKey} {...props} items={items} />
+  </>;
 }
 
-function Quote({ slug, items }: { slug: string; items: { productId: string; quantity: number }[] }) {
+function Quote(props: Props & { items: { productId: string; quantity: number; notes?: string; options?: z.output<typeof selectedOptions> }[] }) {
+  const { slug, items, pix, card, deliveryFee, minimum, preparationMinutes, requestId } = props;
+  const enabled = pix || card;
+  const [modality, setModality] = useState<"pickup" | "delivery">("pickup");
   const [quote, refresh, pending] = useActionState(async () => {
     try {
       return await reviewCart(slug, items);
@@ -20,6 +46,7 @@ function Quote({ slug, items }: { slug: string; items: { productId: string; quan
       return { error: "Não foi possível consultar o cardápio agora. Tente novamente." } as const;
     }
   }, null);
+  const fee = modality === "delivery" ? (deliveryFee ?? 0) : 0;
   return <>
     {items.length ? <form action={refresh} className="form">
       <button className="button" disabled={pending}>{pending ? "Consultando…" : "Conferir itens e preços"}</button>
@@ -27,12 +54,60 @@ function Quote({ slug, items }: { slug: string; items: { productId: string; quan
     {quote?.error && <p role="alert" className="error">{quote.error}</p>}
     {quote && "lines" in quote && quote.lines && <div role="status">
       <ul className="product-list">{quote.lines.map((line) => <li key={line.id}>
-        <span>{line.quantity} × {line.name} · {formatPrice(line.price)} por unidade</span>
+        <div className="quote-item">
+          {line.imageUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img alt="" src={line.imageUrl} referrerPolicy="no-referrer" />
+          )}
+          <div>
+            <p>{line.quantity} × {line.name} · {formatPrice(line.price)} por unidade</p>
+            <small>{line.description}</small>
+            {line.options.length > 0 && <p><small>{line.options.map(({ group, label }) => `${group}: ${label}`).join(" · ")}</small></p>}
+            {line.comboItems.length > 0 && <p><small>Inclui: {line.comboItems.join(", ")}</small></p>}{line.notes && <p><small>Observação: {line.notes}</small></p>}
+          </div>
+        </div>
         <strong>{formatPrice(line.subtotal)}</strong>
       </li>)}</ul>
-      <p className="quote-total">Subtotal <strong>{formatPrice(quote.subtotal)}</strong></p>
+      <p className="quote-total">Subtotal <strong>{formatPrice(quote.subtotal + quote.discount)}</strong></p>
+      <p className="quote-total">Descontos <strong>{formatPrice(quote.discount)}</strong></p>
+      <p className="quote-total">Entrega <strong>{formatPrice(fee)}</strong></p>
+      <p className="quote-total">Total <strong>{formatPrice(quote.subtotal + fee)}</strong></p>
+      {preparationMinutes && <p>Preparo estimado: {preparationMinutes} min</p>}
+      {quote.subtotal < minimum && <p>Pedido mínimo de {formatPrice(minimum)}.</p>}
+      {enabled && quote.subtotal >= minimum && <GuestForm
+        slug={slug} items={items} requestId={requestId} subtotal={quote.subtotal} total={quote.subtotal + fee}
+        deliveryFee={deliveryFee} modality={modality} setModality={setModality} pix={pix} card={card}
+      />}
     </div>}
-    <p>Pedidos e pagamentos online ainda estão indisponíveis neste checkout.</p>
+    {!enabled && <p>Pedidos e pagamentos online ainda estão indisponíveis neste checkout.</p>}
     <Link href={`/cardapio/${slug}`}>Voltar ao cardápio</Link>
   </>;
+}
+
+function GuestForm({ slug, items, requestId, subtotal, total, deliveryFee, modality, setModality, pix, card }: {
+  slug: string; items: unknown; requestId: string; subtotal: number; total: number;
+  deliveryFee: number | null; modality: "pickup" | "delivery"; setModality: (value: "pickup" | "delivery") => void; pix: boolean; card: boolean;
+}) {
+  const [state, action, pending] = useActionState(submitCheckout.bind(null, slug, items, requestId, subtotal, total), {});
+  return <form className="form" action={action}>
+    <h2>Dados para o pedido de teste</h2>
+    <label>Nome<input name="customerName" autoComplete="name" required maxLength={120} /></label>
+    <label>E-mail<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+    <label>Telefone<input name="phone" type="tel" autoComplete="tel" required maxLength={24} /></label>
+    <label>Modalidade<select name="modality" value={modality} onChange={(event) => setModality(event.target.value === "delivery" ? "delivery" : "pickup")}>
+      <option value="pickup">Retirada</option>
+      {deliveryFee !== null && <option value="delivery">Entrega</option>}
+    </select></label>
+    {modality === "delivery" && <label>Endereço completo<textarea name="address" autoComplete="street-address" minLength={12} maxLength={250} required /></label>}
+    {modality === "pickup" && <input type="hidden" name="address" value="" />}
+    <label>Forma de pagamento<select name="paymentMethod">
+      {pix && <option value="pix">Pix de teste</option>}
+      {card && <option value="card">Cartão de teste</option>}
+    </select></label>
+    <label className="check-label"><input type="checkbox" name="terms" required />
+      <span>Li os <Link href="/termos" target="_blank">termos do teste</Link> e a <Link href="/privacidade" target="_blank">política de privacidade</Link>.</span>
+    </label>
+    {state.error && <p className="error" role="alert">{state.error}</p>}
+    <button className="button" disabled={pending}>{pending ? "Registrando…" : "Continuar para pagamento de teste"}</button>
+  </form>;
 }

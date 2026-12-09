@@ -155,3 +155,90 @@ it("vincula o estado OAuth ao proprietário, consome uma vez e rejeita credencia
   await removeSandboxConnection(tenantId);
   expect(await getSandboxConnection(tenantId)).toBeUndefined();
 });
+
+it("separa rascunhos e categorias entre restaurantes e revalida estoque e promoção no checkout", async () => {
+  const { createCategory, duplicateProduct, listCategories, saveProduct } = await import("../src/lib/catalog");
+  const { quoteCart } = await import("../src/lib/checkout");
+  const first = await createRestaurant({ ...restaurant, slug: "bistro-catalog", email: "catalog@example.test" });
+  const second = await createRestaurant({ ...restaurant, slug: "bistro-neighbor", email: "neighbor@example.test" });
+  const own = (await restaurantAccess(first, "bistro-catalog"))!.tenant.id;
+  const neighbor = (await restaurantAccess(second, "bistro-neighbor"))!.tenant.id;
+  expect(await createCategory(own, "Pizzas", null, 10)).toBe(true);
+  expect(await createCategory(own, "Pizzas", null, 20)).toBe(false);
+  const [category] = await listCategories(own);
+  expect(await createCategory(neighbor, "Tradicionais", category.id, 0)).toBe(false);
+  const base = { name: "Pizza", description: "", priceCents: 3000, stock: 2, categoryId: category.id };
+  expect(await saveProduct(neighbor, base)).toBe(false);
+  expect(await saveProduct(own, {
+    ...base, promotionalPriceCents: 2200, promoStartsAt: new Date(Date.now() - 60_000), promoEndsAt: new Date(Date.now() + 60_000),
+  })).toBe(true);
+  const [pizza] = await listProducts(own, true);
+  expect(await duplicateProduct(neighbor, pizza.id)).toBe(false);
+  expect(await duplicateProduct(own, pizza.id)).toBe(true);
+  expect(await listProducts(own)).toHaveLength(2);
+  expect(await listProducts(own, true)).toHaveLength(1);
+  expect(await quoteCart(own, [{ productId: pizza.id, quantity: 2 }])).toMatchObject({ subtotal: 4400, discount: 1600 });
+  expect(await quoteCart(own, [{ productId: pizza.id, quantity: 3 }])).toHaveProperty("error");
+});
+
+it("confirma somente evidência válida, protege valores, desconta estoque uma vez e libera a cozinha do tenant correto", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const { createUnpaidOrder } = await import("../src/lib/orders");
+  const { applyPaymentEvidence } = await import("../src/lib/mercado-pago/payments");
+  const { advanceKitchenOrder, kitchenOrders } = await import("../src/lib/kitchen");
+  const { orderItems, orders, tenantSettings } = await import("../src/lib/schema");
+  const owner = await createRestaurant({ ...restaurant, slug: "bistro-financeiro", email: "fin@example.test" });
+  const tenant = (await restaurantAccess(owner, "bistro-financeiro"))!.tenant.id;
+  const [product] = await db().insert(products).values({
+    tenantId: tenant, name: "Hambúrguer", description: "Pão e queijo", priceCents: 2200, stock: 2,
+  }).returning();
+  await db().insert(tenantSettings).values({ tenantId: tenant, preparationMinutes: 25, deliveryFeeCents: 500 });
+  const input = {
+    key: randomUUID(), items: [{ productId: product.id, quantity: 2, notes: "Sem molho" }],
+    expectedSubtotalCents: 4400, expectedTotalCents: 4900,
+    guest: { customerName: "Cliente Teste", email: "cliente@example.test", phone: "11999999999",
+      modality: "delivery", address: "Rua de Teste, 123", terms: "on" },
+  };
+  const { order } = await createUnpaidOrder(tenant, input, "65432");
+  expect(order).toMatchObject({ totalCents: 4900, financialStatus: "awaiting_payment" });
+  expect(await createUnpaidOrder(tenant, { ...input, key: randomUUID() }, "65432")).toEqual({ error: "invalid_cart" });
+  expect(await kitchenOrders(tenant, "owner")).toEqual([]);
+  await expect(db().update(orders).set({ totalCents: 123 }).where(eq(orders.id, order!.id))).rejects.toThrow();
+  const [item] = await db().select().from(orderItems).where(eq(orderItems.orderId, order!.id));
+  await expect(db().update(orderItems).set({ notes: "alterada" }).where(eq(orderItems.id, item.id))).rejects.toThrow();
+  expect(item).toMatchObject({ notes: "Sem molho", description: "Pão e queijo" });
+
+  const evidence = { id: 8976, collector_id: 65432, external_reference: order!.id, payment_method_id: "pix",
+    currency_id: "BRL", live_mode: false, transaction_amount: 49, date_last_updated: new Date().toISOString(),
+    date_approved: new Date().toISOString(), status: "approved" };
+  expect(await applyPaymentEvidence(order!.id, { ...evidence, live_mode: true })).toBe(false);
+  expect(await applyPaymentEvidence(order!.id, { ...evidence, transaction_amount: 48 })).toBe(false);
+  expect(await applyPaymentEvidence(order!.id, { ...evidence, collector_id: 65433 })).toBe(false);
+  expect(await applyPaymentEvidence(order!.id, evidence, "8977")).toBe(false);
+  expect(await Promise.all([applyPaymentEvidence(order!.id, evidence), applyPaymentEvidence(order!.id, evidence)]))
+    .toEqual([true, true]);
+  const [inventory] = await db().select({ stock: products.stock }).from(products).where(eq(products.id, product.id));
+  expect(inventory.stock).toBe(0);
+  expect(await kitchenOrders(tenant, "owner")).toMatchObject([{ id: order!.id, state: "confirmed", items: [{ notes: "Sem molho" }] }]);
+  expect(await kitchenOrders(randomUUID(), "owner")).toEqual([]);
+  expect(await advanceKitchenOrder(randomUUID(), order!.id, "confirmed", "owner")).toBe(false);
+  expect(await advanceKitchenOrder(tenant, order!.id, "confirmed", "driver")).toBe(false);
+  expect(await advanceKitchenOrder(tenant, order!.id, "confirmed", "kitchen")).toBe(true);
+  expect(await advanceKitchenOrder(tenant, order!.id, "confirmed", "kitchen")).toBe(false);
+});
+
+it("mantém o orçamento de mensagens fechado por padrão e reserva limite sem duplicar eventos", async () => {
+  const { reserveMessageBudget, resolveMessageReservation, setMessageBudget, messageBudgetSummary } =
+    await import("../src/lib/message-budget");
+  const owner = await createRestaurant({ ...restaurant, slug: "bistro-orcamento", email: "orcamento@example.test" });
+  const id = (await restaurantAccess(owner, "bistro-orcamento"))!.tenant.id;
+  expect(await reserveMessageBudget(id, "pedido:1", 10)).toBe("disabled");
+  await setMessageBudget(id, 100_000, true);
+  const responses = await Promise.all(Array.from({ length: 5 }, (_, i) => reserveMessageBudget(id, `pedido:${i}`, 50_000)));
+  expect(responses.filter((response) => response === "reserved")).toHaveLength(2);
+  const index = responses.indexOf("reserved");
+  expect(await reserveMessageBudget(id, `pedido:${index}`, 50_000)).toBe("duplicate");
+  expect(await resolveMessageReservation(id, `pedido:${index}`, false)).toBe(true);
+  expect(await resolveMessageReservation(id, `pedido:${index}`, true)).toBe(false);
+  expect(await messageBudgetSummary(id)).toMatchObject({ reservedMicros: 50_000, consumedMicros: 0 });
+});

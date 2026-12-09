@@ -11,3 +11,7 @@ O carrinho usa armazenamento por sessão do navegador e por endereço do cardáp
 O módulo de pedidos grava snapshots e aloca a numeração em transação. A solicitação repetida com a mesma chave recupera o registro anterior. Uma alteração do valor conferido pede nova revisão. A operação está coberta no banco e ainda não está exposta para finalizar compras no checkout.
 
 O módulo OAuth processa somente o sandbox e vincula o vendedor ao estabelecimento. A conexão é um passo de configuração e a conciliação financeira continua pendente.
+
+O catálogo pode ter opções com preço calculado no servidor. O checkout recota os itens em transação e mantém o pedido separado do pagamento. A camada Mercado Pago registra a evidência de sandbox e faz o KDS avançar somente após verificar valor, vendedor, método e prazo. O cliente acompanha pelo site e a cozinha atualiza os dados periodicamente sem consultar o provedor a cada atualização.
+
+Consulte [Armazenamento](STORAGE.md) para a integração de mídia e [Mercado Pago](MERCADO-PAGO.md) para o fluxo financeiro.

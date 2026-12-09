@@ -1,3 +1,6 @@
+import { bestSellingProductIds, listCategories, presentProducts } from "@/lib/catalog";
+import { MenuShare } from "../../menu-share";
+import { StoreService } from "../../store-service";
 import { notFound } from "next/navigation";
 import { listProducts, publicRestaurant, restaurantSettings } from "@/lib/menu";
 import { RestaurantBrand } from "../../restaurant-brand";
@@ -9,11 +12,13 @@ export default async function PublicMenu({ params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const tenant = await publicRestaurant(slug);
   if (!tenant) notFound();
-  const [products, settings] = await Promise.all([listProducts(tenant.id), restaurantSettings(tenant.id)]);
+  const [products, settings, categories, bestSellers] = await Promise.all([listProducts(tenant.id, true), restaurantSettings(tenant.id), listCategories(tenant.id), bestSellingProductIds(tenant.id)]);
   return <section className="menu">
     <RestaurantBrand name={tenant.tradeName} settings={settings} menu />
+    <StoreService settings={settings} />
+    <MenuShare slug={slug} />
     {products.length
-      ? <MenuCart slug={slug} products={products.map(({ id, name, description, priceCents, imageUrl }) => ({ id, name, description, priceCents, imageUrl }))} />
+      ? <MenuCart slug={slug} products={presentProducts(products)} categories={categories} bestSellers={bestSellers} />
       : <p>O restaurante ainda não publicou produtos.</p>}
     <footer>{tenant.legalName} · CNPJ {tenant.cnpj.replace(/^(..)(...)(...)(....)(..)$/, "$1.$2.$3/$4-$5")}</footer>
   </section>;

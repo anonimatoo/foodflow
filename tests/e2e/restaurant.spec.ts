@@ -59,3 +59,45 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("link", { name: "Bistrô Verde" })).toBeVisible();
 });
+
+test("gerencia catálogo, revisa CSV, personaliza produto e abre o QR público", async ({ page }) => {
+  await register(page, "bistro-catalogo", "Bistrô Catálogo");
+  await page.getByLabel("Nome da categoria").fill("Pizzas");
+  await page.getByRole("button", { name: "Criar categoria" }).click();
+  await expect(page.getByText("Categoria criada.")).toBeVisible();
+  await page.getByLabel("Nome", { exact: true }).fill("Marguerita artesanal");
+  await page.getByLabel("Preço em reais").fill("32,90");
+  await page.getByLabel("Ingredientes", { exact: true }).fill("Tomate, manjericão e queijo");
+  await page.getByLabel("Categoria", { exact: true }).selectOption({ label: "Pizzas" });
+  await page.getByLabel("Opções, tamanhos, sabores e adicionais").fill("escolha | Tamanho | Grande | 6,00");
+  await page.getByRole("button", { name: "Cadastrar produto" }).click();
+  await expect(page.getByText("Produto cadastrado.", { exact: true })).toBeVisible();
+  await page.getByText("Editar Marguerita artesanal", { exact: true }).click();
+  await page.getByRole("button", { name: "Duplicar como rascunho" }).click();
+  await expect(page.getByText("Marguerita artesanal (cópia) · Não publicado")).toBeVisible();
+
+  await page.getByLabel("Arquivo CSV").setInputFiles({
+    name: "catalogo.csv", mimeType: "text/csv",
+    buffer: Buffer.from("nome,descricao,ingredientes,preco,imagem,estoque,posicao,destaque,publicado\nFocaccia,Casa,Farinha,19.90,,3,1,nao,sim"),
+  });
+  await page.getByRole("button", { name: "Validar CSV" }).click();
+  await expect(page.getByRole("button", { name: "Importar rascunhos" })).toBeVisible();
+  await page.getByRole("button", { name: "Importar rascunhos" }).click();
+  await expect(page.getByText("Focaccia · Não publicado")).toBeVisible();
+  await page.getByRole("link", { name: "Prévia do catálogo" }).click();
+  await expect(page.getByRole("heading", { name: "Focaccia" })).toBeVisible();
+  await page.getByRole("link", { name: "Voltar ao painel" }).click();
+  await page.getByRole("link", { name: "Ver cardápio" }).click();
+  await expect(page.getByRole("heading", { name: "Focaccia" })).toHaveCount(0);
+  await page.getByRole("button", { name: "QR Code", exact: true }).click();
+  await expect(page.getByRole("img", { name: "QR Code do endereço público do cardápio" })).toBeVisible();
+  await page.getByLabel("Filtrar por categoria").selectOption({ label: "Pizzas" });
+  await page.getByLabel("Buscar no cardápio").fill("manjericao");
+  await expect(page.getByRole("heading", { name: "Marguerita artesanal" })).toBeVisible();
+  await page.getByRole("radio", { name: "Grande" }).check();
+  await page.getByRole("button", { name: "Adicionar Marguerita artesanal" }).click();
+  await page.getByRole("link", { name: "Ver carrinho · 1 item" }).click();
+  await page.getByRole("button", { name: "Conferir itens e preços" }).click();
+  await expect(page.getByText("Tamanho: Grande")).toBeVisible();
+  await expect(page.getByText("Subtotal")).toContainText("38,90");
+});

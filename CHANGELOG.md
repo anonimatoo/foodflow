@@ -10,3 +10,15 @@
 - Identidade visual por restaurante e link de contato pelo WhatsApp.
 - Base transacional de pedidos com snapshot e numeração por restaurante.
 - Conexão inicial de OAuth Mercado Pago com credenciais criptografadas, pendente de homologação externa.
+
+## 0.2.0 — continuidade em homologação
+
+- Conexão PostgreSQL com política de endpoints Neon, TLS e URL direta separada para migrações.
+- Gerenciador de cardápio com categorias, opções, combos, promoções, estoque, edição rápida, duplicação, CSV e prévia.
+- Cardápio com busca sem acentos, destaques, horários de Brasília, link e QR Code.
+- Checkout de teste para retirada ou entrega, pedido como visitante, cálculo no servidor e registro imutável de valores e itens.
+- Adaptadores de Pix e cartão no sandbox, webhook assinado, conciliação, cancelamento e reembolso integral de teste.
+- Acompanhamento público e KDS com transições autorizadas.
+- Galeria opcional de imagens com WebP e miniaturas.
+- Base concorrente de orçamento e deduplicação de eventos para integração futura de mensagens.
+- Build OpenNext, configuração Hyperdrive e teste local de leitura do PostgreSQL em Workerd.

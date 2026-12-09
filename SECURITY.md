@@ -5,3 +5,7 @@ Senhas recebem salt aleatório e hash scrypt. Sessões usam tokens aleatórios d
 O painel consulta a associação para cada acesso. Alterações no cardápio exigem o papel de proprietário ou gerente. O limite atual de login é de dez tentativas em quinze minutos por e-mail. As Server Actions mantêm a verificação de origem fornecida pelo Next.js.
 
 Antes de operar com dados de clientes, falta validar limitação de tráfego por origem no perímetro, recuperação e verificação de conta, CSP para scripts, RLS, retenção, trilha de auditoria e procedimentos de backup, restauração e rotação.
+
+O checkout valida item, opção, disponibilidade e valor no banco. O webhook exige assinatura e verificação pelo vendedor associado. O KDS consulta somente pedidos financeiramente confirmados e valida a transição no servidor. O link de acompanhamento usa UUID de alta entropia e pode ser lido por quem tiver o endereço. Evite registrá-lo nos logs de infraestrutura.
+
+A integração financeira rejeita credenciais de produção. Os dados completos de cartão ficam no Brick. O servidor não guarda o token do cartão nem a identificação auxiliar. A homologação deve usar dados pessoais fictícios. Políticas de retenção e procedimentos para atendimento dos titulares precisam de revisão antes de usar dados reais.

@@ -1,9 +1,10 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "./db";
 import { products, tenants, tenantSettings } from "./schema";
 
-export function listProducts(tenantId: string) {
-  return db().select().from(products).where(eq(products.tenantId, tenantId)).orderBy(asc(products.name), asc(products.id));
+export function listProducts(tenantId: string, publicOnly = false) {
+  return db().select().from(products).where(and(eq(products.tenantId, tenantId), publicOnly ? eq(products.isActive, true) : undefined))
+    .orderBy(desc(products.featured), asc(products.sortOrder), asc(products.name), asc(products.id));
 }
 
 export async function publicRestaurant(slug: string) {

@@ -1,15 +1,20 @@
 # Mercado Pago
 
-O fluxo inicial conecta uma conta de teste por meio de OAuth, restrito ao proprietário do restaurante. O estado aleatório dura dez minutos, tem uso único e está vinculado à conta proprietária autenticada. O callback aceita somente credenciais de teste e grava tokens protegidos com AES-256-GCM. Remover a conexão apaga as credenciais locais. Desautorizar a aplicação na conta do Mercado Pago é uma operação separada.
+O fluxo conecta uma conta de teste por OAuth, restrito ao proprietário do restaurante. O estado dura dez minutos, tem uso único e fica vinculado à conta autenticada. O callback aceita resposta de teste com `live_mode: false`. Os tokens ficam criptografados por tenant e são usados exclusivamente com o vendedor associado ao pedido. Remover a conexão apaga as credenciais locais. A revogação no provedor é separada.
 
-## Configuração para validação
+## Homologação
 
-Use um ambiente exclusivo de homologação com HTTPS. Registre a URL exata de callback, no formato `https://SEU-AMBIENTE/api/mercado-pago/callback`, na aplicação Mercado Pago. Defina `APP_URL` com a origem HTTPS, `MP_REDIRECT_URI` com o callback, `MP_ENVIRONMENT=sandbox` e injete `MP_TEST_ACCESS_TOKEN`, `MP_CLIENT_ID`, `MP_CLIENT_SECRET` e `TOKEN_ENCRYPTION_KEY` pelo gerenciador de segredos. A chave de criptografia deve conter 32 bytes em hexadecimal, gerados por fonte criptográfica. Restrinja a coleta de URLs com parâmetros do callback nos logs do proxy e do provedor.
+1. Confira as políticas e registre `https://SEU-AMBIENTE/api/mercado-pago/callback` na aplicação de teste. Configure `APP_URL` com a origem HTTPS, `MP_REDIRECT_URI` com o callback e `MP_ENVIRONMENT=sandbox`.
+2. Configure `MP_TEST_ACCESS_TOKEN`, `MP_CLIENT_ID`, `MP_CLIENT_SECRET` e `TOKEN_ENCRYPTION_KEY` no gerenciador de segredos. A chave local tem 32 bytes em hexadecimal. Use credenciais de teste válidas e rotacionadas.
+3. Configure o segredo da assinatura `MP_WEBHOOK_SECRET` e a URL pública `/api/mercado-pago/webhook` para notificações de pagamento. Cada cobrança registra o callback com seu pedido como parâmetro.
+4. Conecte o vendedor de teste pelo painel. Configure o tempo de preparo. Habilite `MP_ENABLE_TEST_PIX=true` e, se a conexão retornar chave pública de teste compatível, `MP_ENABLE_TEST_CARD=true`. Ambas vêm desativadas no exemplo.
+5. Use dados de comprador de teste. Confira a geração do Pix, o webhook, os eventos repetidos, o KDS e as ações de conciliação, cancelamento e reembolso no painel. O SDK oficial contém uma limitação conhecida de pagamento Pix entre usuários de teste.
+6. Configure o proxy/host para omitir parâmetros OAuth, links privados de acompanhamento e dados de pagamento dos logs.
 
-No painel do restaurante de teste, selecione **Conectar minha conta Mercado Pago**. Autorize com o vendedor de teste. Confirme o diagnóstico no painel. A compatibilidade da resposta de sandbox precisa ser validada com o provedor. A suíte automatizada testa o estado e a persistência usando dados locais, sem solicitar tokens ao Mercado Pago.
+Criação no provedor usa o UUID do pedido como chave de idempotência. O webhook valida a assinatura pelo SDK e consulta a transação com a credencial daquele vendedor. Ambiente, pedido, vendedor, moeda, meio e valor precisam conferir. Estados antigos ou evidência divergente não liberam a cozinha. Cartão usa o Card Payment Brick e o servidor recebe apenas token e campos auxiliares. Nenhuma credencial universal é usada para receber pagamentos.
 
-Ainda faltam renovação, cobrança Pix e cartão, confirmação por webhook, reconciliação, reembolsos, split e validação da elegibilidade. Checkout público permanece em revisão de valores. O exemplo oficial informa que usuários de teste podem obter Pix pendente e QR Code, com limitação para pagar e aprovar aquele Pix. A homologação deve confirmar as alternativas oficialmente suportadas sem cobrar dinheiro real.
+Os testes locais cobrem assinatura, divergência, eventos repetidos e baixa de estoque. OAuth real, Pix, cartão, cancelamento e reembolso ao vivo no sandbox aguardam configuração. Renovação automática de tokens, conciliação periódica e split/comissão aguardam implementação ou validação de elegibilidade.
 
-- [SDK oficial para Node.js](https://github.com/mercadopago/sdk-nodejs)
+- [SDK oficial Node](https://github.com/mercadopago/sdk-nodejs)
+- [SDK oficial React](https://github.com/mercadopago/sdk-react)
 - [Exemplo oficial de Pix](https://github.com/mercadopago/pix-payment-sample-node)
-- [Painel de desenvolvedor](https://www.mercadopago.com.br/developers/panel)

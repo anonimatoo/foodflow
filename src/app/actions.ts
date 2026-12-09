@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { authenticate, createRestaurant } from "@/lib/accounts";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
+import { createCategory, duplicateProduct, quickProduct, saveProduct } from "@/lib/catalog";
+import { z } from "zod";
 import { db } from "@/lib/db";
-import { products, tenantSettings } from "@/lib/schema";
+import { tenantSettings } from "@/lib/schema";
 import { endSession, requireUser, startSession } from "@/lib/session";
-import { brandingInput, credentials, productInput, registration } from "@/lib/validation";
+import { brandingInput, catalogProductInput, categoryInput, credentials, productInput, registration, serviceInput } from "@/lib/validation";
 
 export type FormState = { error?: string; message?: string };
 
@@ -41,22 +43,60 @@ export async function logout() {
   redirect("/entrar");
 }
 
-export async function addProduct(slug: string, _: FormState, form: FormData): Promise<FormState> {
+async function editableTenant(slug: string) {
   const access = await restaurantAccess(await requireUser(), slug);
   if (!access || !mayEditMenu(access.role)) notFound();
+  return access.tenant.id;
+}
 
-  const data = productInput.safeParse(Object.fromEntries(form));
-  if (!data.success) return { error: "Revise o nome, o preço e o endereço HTTPS da imagem." };
-  await db().insert(products).values({
-    tenantId: access.tenant.id,
-    name: data.data.name,
-    description: data.data.description,
-    priceCents: data.data.price,
-    imageUrl: data.data.imageUrl || null,
-  });
+function refreshMenu(slug: string) {
   revalidatePath(`/painel/${slug}`);
   revalidatePath(`/cardapio/${slug}`);
-  return { message: "Produto cadastrado." };
+  revalidatePath(`/checkout/${slug}`);
+}
+
+export async function updateCatalogProduct(slug: string, productId: string | null, _: FormState, form: FormData): Promise<FormState> {
+  const tenantId = await editableTenant(slug);
+  if (productId && !z.uuid().safeParse(productId).success) notFound();
+  const input = catalogProductInput.safeParse({
+    ...Object.fromEntries(form), isActive: form.has("isActive"), featured: form.has("featured"),
+  });
+  if (!input.success) return { error: "Revise os dados, o valor e o período da promoção." };
+  const { price, promotionalPrice, imageUrl, ...details } = input.data;
+  const saved = await saveProduct(tenantId, {
+    ...details, priceCents: price, promotionalPriceCents: promotionalPrice, imageUrl: imageUrl || null,
+  }, productId ?? undefined);
+  if (!saved) return { error: "Produto ou categoria indisponível neste restaurante." };
+  refreshMenu(slug);
+  return { message: productId ? "Produto atualizado." : "Produto cadastrado." };
+}
+
+export async function addCategory(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const tenantId = await editableTenant(slug);
+  const input = categoryInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: "Revise o nome e a posição da categoria." };
+  const { name, parentId, sortOrder } = input.data;
+  if (!await createCategory(tenantId, name, parentId, sortOrder)) {
+    return { error: "A categoria já existe ou a categoria principal é inválida." };
+  }
+  refreshMenu(slug);
+  return { message: "Categoria criada." };
+}
+
+export async function copyCatalogProduct(slug: string, productId: string) {
+  const tenantId = await editableTenant(slug);
+  if (!z.uuid().safeParse(productId).success || !await duplicateProduct(tenantId, productId)) notFound();
+  refreshMenu(slug);
+}
+
+export async function saveQuickProduct(slug: string, productId: string, _: FormState, form: FormData): Promise<FormState> {
+  const tenantId = await editableTenant(slug);
+  if (!z.uuid().safeParse(productId).success) notFound();
+  const price = productInput.shape.price.safeParse(form.get("price"));
+  if (!price.success) return { error: "Informe um preço válido." };
+  if (!await quickProduct(tenantId, productId, price.data, form.has("isActive"))) notFound();
+  refreshMenu(slug);
+  return { message: "Produto atualizado." };
 }
 
 export async function saveBranding(slug: string, _: FormState, form: FormData): Promise<FormState> {
@@ -76,4 +116,19 @@ export async function saveBranding(slug: string, _: FormState, form: FormData): 
   revalidatePath(`/cardapio/${slug}`);
   revalidatePath(`/checkout/${slug}`);
   return { message: "Identidade visual salva." };
+}
+
+export async function saveService(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const tenantId = await editableTenant(slug);
+  const parsed = serviceInput.safeParse({ ...Object.fromEntries(form), days: form.getAll("day") });
+  if (!parsed.success) return { error: "Revise os dias, horários, tempo de preparo e valores." };
+  const { days, opening, closing, preparationMinutes, deliveryFee, minimum } = parsed.data;
+  const details = {
+    preparationMinutes, deliveryFeeCents: deliveryFee, minimumCents: minimum,
+    serviceHours: days.length ? { days, opening, closing } : null,
+  };
+  await db().insert(tenantSettings).values({ tenantId, ...details })
+    .onConflictDoUpdate({ target: tenantSettings.tenantId, set: details });
+  refreshMenu(slug);
+  return { message: "Atendimento atualizado." };
 }

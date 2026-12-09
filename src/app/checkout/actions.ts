@@ -1,4 +1,8 @@
 "use server";
+import { notFound, redirect } from "next/navigation";
+import { z } from "zod";
+import { createUnpaidOrder } from "@/lib/orders";
+import { loadPaymentOrder, openPix, reconcilePayment, sandboxCardConfigured, sandboxPixConfigured, sellerConnection, openCardPayment } from "@/lib/mercado-pago/payments";
 
 import { quoteCart } from "@/lib/checkout";
 import { publicRestaurant } from "@/lib/menu";
@@ -7,4 +11,72 @@ export async function reviewCart(slug: string, items: unknown) {
   const restaurant = await publicRestaurant(slug);
   if (!restaurant) return { error: "Cardápio indisponível." } as const;
   return quoteCart(restaurant.id, items);
+}
+
+export async function submitCheckout(
+  slug: string,
+  items: unknown,
+  key: string,
+  expectedSubtotalCents: number,
+  expectedTotalCents: number,
+  _: { error?: string },
+  form: FormData,
+): Promise<{ error?: string }> {
+  const restaurant = await publicRestaurant(slug);
+  if (!restaurant) return { error: "Cardápio indisponível." };
+  const seller = await sellerConnection(restaurant.id);
+  if (!seller) return { error: "Pagamento de teste indisponível." };
+  const guest = Object.fromEntries(form);
+  const method = form.get("paymentMethod") ?? "pix";
+  if ((method === "pix" && !sandboxPixConfigured()) ||
+      (method === "card" && (!sandboxCardConfigured() || !seller.publicKey?.startsWith("TEST-")))) return { error: "Forma de pagamento de teste indisponível." };
+  const result = await createUnpaidOrder(restaurant.id, { key, items, expectedSubtotalCents, expectedTotalCents, guest, method }, seller.providerSellerId);
+  if (!result.order) {
+    const messages: Record<string, string> = {
+      store_closed: "O restaurante está fechado.", service_unavailable: "O restaurante ainda está configurando o atendimento.",
+      minimum_not_met: "O carrinho está abaixo do pedido mínimo.", delivery_unavailable: "A entrega está indisponível.",
+      price_changed: "O preço mudou. Volte e confira o carrinho antes de tentar novamente.",
+      invalid_cart: "Um item ou quantidade do carrinho está indisponível.",
+      idempotency_conflict: "O pedido desta tentativa já foi registrado. Recarregue para iniciar outro pedido.",
+    };
+    return { error: messages[result.error] ?? "Revise os dados do pedido." };
+  }
+  const record = await loadPaymentOrder(result.order.id);
+  if (!record) return { error: "Não foi possível iniciar o pagamento." };
+  try {
+    if (record.charge.method === "pix") await openPix(record.order, record.charge, seller);
+  } catch {
+    // The tracking page retries the same provider operation, using the order id as idempotency key.
+  }
+  redirect(`/pedido/${result.order.id}`);
+}
+
+export async function retryPix(orderId: string) {
+  if (!z.uuid().safeParse(orderId).success) notFound();
+  const record = await loadPaymentOrder(orderId);
+  if (!record) notFound();
+  try {
+    if (record.charge.providerPaymentId) {
+      await reconcilePayment(record.order, record.charge, record.charge.providerPaymentId);
+    } else if (record.charge.method === "pix") {
+      const seller = await sellerConnection(record.order.tenantId);
+      if (seller) await openPix(record.order, record.charge, seller);
+    }
+  } catch {
+    redirect(`/pedido/${orderId}?consulta=pendente`);
+  }
+  redirect(`/pedido/${orderId}`);
+}
+
+export async function submitCardToken(orderId: string, raw: unknown): Promise<{ error?: string }> {
+  if (!z.uuid().safeParse(orderId).success || !sandboxCardConfigured()) return { error: "Cartão de teste indisponível." };
+  const record = await loadPaymentOrder(orderId);
+  if (!record || record.charge.method !== "card") return { error: "Pedido indisponível." };
+  try {
+    const seller = await sellerConnection(record.order.tenantId);
+    if (!seller || !await openCardPayment(record.order, record.charge, seller, raw)) return { error: "Pagamento não confirmado. Confira a situação do pedido." };
+  } catch {
+    return { error: "Não foi possível confirmar agora. Consulte o pedido antes de tentar novamente." };
+  }
+  return {};
 }

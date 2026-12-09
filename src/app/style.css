@@ -58,3 +58,23 @@ footer { margin-top: 2rem; }
 .restaurant-logo { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; }
 .restaurant-banner { width: 100%; max-height: 230px; aspect-ratio: 4 / 1; object-fit: cover; border-radius: 0 0 10px 10px; }
 input[type="color"] { min-height: 44px; }
+.check-label { display: flex; align-items: center; gap: .5rem; }
+.check-label input { width: auto; }
+.form select, .catalog-filters select { width: 100%; background: white; border: 1px solid #94a3b8; border-radius: 8px; padding: .6rem .7rem; color: var(--ink); }
+.promotion-fields { display: grid; gap: .6rem; border: 1px solid var(--line); padding: .8rem; border-radius: 8px; }
+.product-list .admin-product { display: grid; gap: .55rem; }
+.admin-product summary { color: var(--green); cursor: pointer; }
+.catalog-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.menu-share { margin-block: 1rem; }
+.menu-qr { display: grid; justify-items: start; margin-block: .5rem; }
+.menu-tag { font-size: .875rem; color: var(--green); font-weight: 650; }
+.cart-bar { position: sticky; z-index: 2; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+.quote-item { display: flex; align-items: flex-start; gap: .7rem; min-width: 0; }
+.quote-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
+.store-service { margin-block: .6rem; }
+@media print {
+  body:has(.print-ticket) .no-print, body:has(.print-ticket) .kitchen-ticket:not(.print-ticket) { display: none; }
+  body:has(.print-ticket) :is(header, .menu > h1, .menu > a) { display: none; }
+  body:has(.print-ticket) .menu-grid { display: block; }
+  .print-ticket { box-shadow: none; border: 0; }
+}

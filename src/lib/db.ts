@@ -1,15 +1,40 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { after } from "next/server";
+import { databaseUrl } from "./database-url";
 import * as schema from "./schema";
 
-function connect(url: string) {
-  return drizzle(url, { schema, casing: "snake_case" });
+function connect(connectionString: string, worker = false) {
+  const pool = new Pool({ connectionString, max: worker ? 2 : 5, connectionTimeoutMillis: 8_000, idleTimeoutMillis: worker ? 0 : 10_000 });
+  pool.on("error", (error) => {
+    // Workerd may terminate a request's idle socket when its I/O context ends.
+    if (worker && error.message === "Connection terminated unexpectedly") return;
+    console.error("Conexão PostgreSQL ociosa encerrada.");
+  });
+  return drizzle(pool, { schema, casing: "snake_case" });
 }
 
 let database: ReturnType<typeof connect> | undefined;
+const workerPools = new WeakMap<object, ReturnType<typeof connect>>();
+
+function workerContext() {
+  try { return getCloudflareContext(); } catch { return undefined; }
+}
 
 export function db() {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL precisa ser configurada.");
-  database ??= connect(url);
+  const context = workerContext();
+  if (context) {
+    const registered = workerPools.get(context.ctx);
+    if (registered) return registered;
+    const binding = (context.env as { NEON_HYPERDRIVE?: { connectionString: string } }).NEON_HYPERDRIVE;
+    if (!binding) throw new Error("Configure NEON_HYPERDRIVE para a branch Neon deste Worker.");
+    const workerDb = connect(binding.connectionString, true);
+    workerPools.set(context.ctx, workerDb);
+    // Register cleanup with Next's request lifecycle to avoid cross-request sockets on Workers.
+    after(async () => { await workerDb.$client.end(); });
+    return workerDb;
+  }
+  database ??= connect(databaseUrl(process.env.DATABASE_URL));
   return database;
 }

@@ -1,5 +1,10 @@
-# Controle de custos
+# Controle de gastos
 
-O modo atual usa link de contato operado manualmente e não realiza envios por API. O módulo Smart Cost Control ainda precisa de orçamentos, reservas concorrentes, conciliação, tarifas versionadas, alertas, circuit breaker e regras de lembretes.
+O Modo Zero não usa APIs de envio. No painel, proprietários podem preparar um orçamento mensal em reais. O limite começa em zero e a permissão para reservar gastos começa desativada. Alterar o orçamento não ativa nenhum fornecedor.
 
-Mensagens e processamento financeiro devem ter registros distintos dos custos de hospedagem. Verifique as tarifas oficiais, suas datas de vigência e as condições da conta antes de ativar mensagens ou pagamentos.
+A base de reservas registra estimativas em milionésimos de real, aplica o teto mensal por restaurante com transação e deduplica eventos. Reservas consomem a franquia até a confirmação ou liberação. O mês de referência usa o horário de Brasília. Os testes exercitam concorrência e bloqueio padrão.
+
+A integração com Meta e Evolution permanece pendente. O motor de envio ainda precisa consultar tarifas e regras oficiais, verificar consentimento e usar a reserva antes de chamar a API. O painel atual exibe somente os valores registrados localmente. Mensagens, processamento financeiro e hospedagem devem manter seus custos separados.
+
+- [Preços oficiais da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)
+- [Implantação e franquias](DEPLOYMENT.md)
