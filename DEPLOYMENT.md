@@ -169,3 +169,11 @@ Em caso de 503, preserve apenas o JSON por etapas. Um erro em `binding` ocorre a
 - [Diagnóstico oficial de erros Hyperdrive](https://developers.cloudflare.com/hyperdrive/observability/troubleshooting/)
 - [Limites dos Workers](https://developers.cloudflare.com/workers/platform/limits/)
 - [Issue OpenNext #1322 sobre falha de proxy com pg](https://github.com/opennextjs/opennextjs-cloudflare/issues/1322). O relato utilizou uma versão anterior. O mantenedor indica correção a partir de 1.20.15 e a versão do projeto é 1.20.20. A sonda reconhece a mensagem como `WORKER_PROXY_CONNECTION_FAILED`, sem assumir a mesma causa.
+
+### ROLE_MISMATCH antes e depois da conexão
+
+Na versão `703b032`, `ROLE_MISMATCH` em `binding` era causado pela comparação do usuário da URL intermediária com o papel da origem. A validação agora aceita as credenciais intermediárias do binding oficial, mantendo o protocolo e o formato exigidos. O pool de cada requisição verifica `current_user`, `session_user`, atributos do papel e permissões na própria conexão PostgreSQL antes de entregá-la ao aplicativo. `FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE=true` continua no Worker de homologação.
+
+Na versão corrigida, um `ROLE_MISMATCH` em `usuário` indica que a identidade efetiva ou de sessão diverge na origem. `ROLE_PRIVILEGES_EXCESSIVE` indica atributos, associação a outros papéis ou permissão de DDL incompatíveis. `PERMISSIONS_MISSING` indica que as concessões operacionais verificadas ou a proteção da auditoria não correspondem ao esperado.
+
+O teste unitário modela uma URL com usuário intermediário distinto e um cliente que retorna a identidade efetiva da origem. No Workerd local, o PostgreSQL confirma o papel real e a regressão verifica que elevar esse papel bloqueia também o cardápio. O resultado com o proxy gerenciado será confirmado ao executar `npm run cloudflare:verify` após publicar a atualização pelo procedimento acima.

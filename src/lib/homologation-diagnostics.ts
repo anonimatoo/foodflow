@@ -1,7 +1,7 @@
 export const probeStages = ["contexto", "binding", "driver", "conexão", "usuário", "consulta", "schema", "permissões", "encerramento"] as const;
 export type Stage = typeof probeStages[number];
 export type Failure = { stage: Stage; category: string; code: string; sqlstate?: string };
-const controlCodes = new Set(["CONTEXT_UNAVAILABLE", "BINDING_MISSING", "BINDING_INVALID", "ROLE_MISMATCH", "PROOF_FAILED", "SCHEMA_INCOMPLETE", "PERMISSIONS_MISSING"]);
+const controlCodes = new Set(["CONTEXT_UNAVAILABLE", "BINDING_MISSING", "BINDING_INVALID", "ROLE_MISMATCH", "ROLE_PRIVILEGES_EXCESSIVE", "PROOF_FAILED", "SCHEMA_INCOMPLETE", "PERMISSIONS_MISSING"]);
 const networkCodes = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EPIPE"]);
 
 export function probeFailure(stage: Stage, error: unknown): Failure {

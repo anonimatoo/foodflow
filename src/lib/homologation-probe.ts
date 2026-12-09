@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import type { Pool } from "pg";
 import { workerDatabaseConnection, workerContext } from "./db";
+import { requireRestrictedIdentity, requireRuntimePermissions } from "./hyperdrive-role";
 import { neonPool } from "./neon-pool";
 
 import { type Stage, type Failure, probeFailure } from "./homologation-diagnostics";
@@ -37,10 +38,8 @@ export async function probeHyperdrive() {
     completed.push(stage);
 
     stage = "usuário";
-    const identity = await client.query<{ restricted: boolean }>(`
-      select current_user = 'foodflow_homolog_runtime' and not has_schema_privilege(current_user, 'public', 'CREATE') as restricted`);
-    restrictedRole = identity.rows[0]?.restricted === true;
-    if (!restrictedRole) throw { code: "ROLE_MISMATCH" };
+    await requireRestrictedIdentity(client);
+    restrictedRole = true;
     completed.push(stage);
 
     stage = "consulta";
@@ -58,14 +57,7 @@ export async function probeHyperdrive() {
     completed.push(stage);
 
     stage = "permissões";
-    const rights = await db.execute<{ ready: boolean }>(sql`
-      select has_schema_privilege(current_user, 'public', 'USAGE')
-        and has_table_privilege(current_user, 'public.tenants', 'SELECT')
-        and has_table_privilege(current_user, 'public.order_payments', 'SELECT')
-        and has_table_privilege(current_user, 'public.order_payments', 'INSERT')
-        and has_table_privilege(current_user, 'public.order_payments', 'UPDATE')
-        and has_table_privilege(current_user, 'public.message_reservations', 'SELECT') as ready`);
-    if (!rights.rows[0]?.ready) throw { code: "PERMISSIONS_MISSING" };
+    await requireRuntimePermissions(client);
     completed.push(stage);
   } catch (error) {
     failure = probeFailure(stage, error);

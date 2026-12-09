@@ -73,12 +73,23 @@ try {
 
     const admin = new Pool({ connectionString: smoke.url });
     try {
+      await admin.query("alter role foodflow_homolog_runtime createdb");
+      const excess = await fetch(`${base}/api/internal/homologacao`, { headers: { authorization: `Bearer ${fixture}` } });
+      const excessReport = await excess.json();
+      if (excess.status !== 503 || excessReport.failure?.code !== "ROLE_PRIVILEGES_EXCESSIVE" ||
+          excessReport.completed?.at(-1) !== "encerramento") throw new Error("O diagnóstico aceitou um papel elevado.");
+      const blocked = await fetch(`${base}/cardapio/worker-smoke`);
+      if (blocked.status !== 500 || (await blocked.text()).includes("Restaurante Hyperdrive")) {
+        throw new Error("A rota de negócio aceitou um papel elevado.");
+      }
+      await admin.query("alter role foodflow_homolog_runtime nocreatedb");
       await admin.query("revoke UPDATE on public.order_payments from foodflow_homolog_runtime");
       const denied = await fetch(`${base}/api/internal/homologacao`, { headers: { authorization: `Bearer ${fixture}` } });
       const diagnostic = await denied.json();
       if (denied.status !== 503 || diagnostic.failure?.stage !== "permissões" || diagnostic.failure?.code !== "PERMISSIONS_MISSING" ||
           diagnostic.completed?.at(-1) !== "encerramento") throw new Error("A falha de permissão não foi diagnosticada.");
     } finally {
+      await admin.query("alter role foodflow_homolog_runtime nocreatedb");
       await admin.query("grant UPDATE on public.order_payments to foodflow_homolog_runtime");
       await admin.end();
     }

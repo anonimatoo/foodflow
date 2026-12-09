@@ -2,11 +2,13 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { after } from "next/server";
 import { databaseUrl, vercelHomologationDatabaseUrl } from "./database-url";
+import { hyperdriveConnection, verifyHyperdriveRole } from "./hyperdrive-role";
 import { neonPool } from "./neon-pool";
 import * as schema from "./schema";
 
-function connect(connectionString: string, worker = false) {
-  const pool = neonPool(connectionString, { max: worker ? 2 : 5, connectionTimeoutMillis: 8_000, idleTimeoutMillis: worker ? 0 : 10_000 }, worker);
+function connect(connectionString: string, worker = false, restricted = false) {
+  const pool = neonPool(connectionString, { max: worker ? 2 : 5, connectionTimeoutMillis: 8_000, idleTimeoutMillis: worker ? 0 : 10_000,
+    ...(restricted && { verify: verifyHyperdriveRole }) }, worker);
   pool.on("error", (error) => {
     // Workerd may terminate a request's idle socket when its I/O context ends.
     if (worker && error.message === "Connection terminated unexpectedly") return;
@@ -24,19 +26,8 @@ export function workerContext() {
 }
 
 export function workerDatabaseConnection(context: NonNullable<ReturnType<typeof workerContext>>) {
-  const env = context.env as { NEON_HYPERDRIVE?: { connectionString?: string }; FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE?: string };
-  if (!env.NEON_HYPERDRIVE) throw Object.assign(new Error("Binding Hyperdrive ausente."), { code: "BINDING_MISSING" });
-  const connectionString = env.NEON_HYPERDRIVE.connectionString;
-  let url: URL;
-  try { url = new URL(connectionString ?? ""); }
-  catch { throw Object.assign(new Error("Configuração Hyperdrive inválida."), { code: "BINDING_INVALID" }); }
-  if (!["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname) {
-    throw Object.assign(new Error("Configuração Hyperdrive inválida."), { code: "BINDING_INVALID" });
-  }
-  if (env.FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE === "true" && url.username !== "foodflow_homolog_runtime") {
-    throw Object.assign(new Error("Vincule o Hyperdrive ao papel restrito."), { code: "ROLE_MISMATCH" });
-  }
-  return connectionString!;
+  const env = context.env as { NEON_HYPERDRIVE?: { connectionString?: string } };
+  return hyperdriveConnection(env.NEON_HYPERDRIVE);
 }
 
 export function db() {
@@ -44,7 +35,8 @@ export function db() {
   if (context) {
     const registered = workerPools.get(context.ctx);
     if (registered) return registered;
-    const workerDb = connect(workerDatabaseConnection(context), true);
+    const env = context.env as { FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE?: string };
+    const workerDb = connect(workerDatabaseConnection(context), true, env.FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE === "true");
     workerPools.set(context.ctx, workerDb);
     // Register cleanup with Next's request lifecycle to avoid cross-request sockets on Workers.
     after(async () => { await workerDb.$client.end(); });
