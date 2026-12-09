@@ -130,3 +130,41 @@ A API e o Console do Neon concedem `neon_superuser` aos papéis criados por esse
 - [Gerenciamento de papéis e formato de senha no Neon](https://neon.com/docs/manage/roles#manage-roles-with-sql)
 - [Encaminhamento de DDL no código público do Neon](https://github.com/neondatabase/neon/blob/main/pgxn/neon/neon_ddl_handler.c)
 - [Issue Neon #12986 sobre XX000 no COMMIT após envio de verificador](https://github.com/neondatabase/neon/issues/12986)
+
+### Investigar HTTP 503 do Worker publicado
+
+O diagnóstico autenticado verifica contexto OpenNext, binding, driver, conexão, identidade do papel, consulta Drizzle, schema, permissões e encerramento do pool. Um resultado 503 mantém a primeira falha e, se ocorrer, também a falha de limpeza. A página inicial estática pode funcionar mesmo quando o cardápio dinâmico ou o banco falham. O teste Workerd local usa PostgreSQL local e simula o binding. Ele não passa pelo serviço Hyperdrive remoto nem mede CPU ou memória da conta.
+
+A conexão por Hyperdrive usa a URL do binding no driver `pg`, seguindo a configuração oficial. TLS e SCRAM-SHA-256-PLUS da conexão direta Neon continuam sendo verificados separadamente. Não altere a configuração TLS da origem nem os privilégios para tentar resolver um 503 genérico.
+
+No Kali, com os segredos já configurados e o checkout do PR:
+
+```sh
+git fetch origin
+git switch feature/fundacao
+git pull --ff-only origin feature/fundacao
+export NEXT_PUBLIC_APP_URL=https://foodflow-pro-homologacao.csevolucao03.workers.dev
+export CLOUDFLARE_HOMOLOGATION_URL="$NEXT_PUBLIC_APP_URL"
+npm run build:worker
+npm run worker:homologacao:dry-run
+npx --no-install wrangler deploy --config wrangler.homologacao.jsonc
+```
+
+Abra um segundo terminal para os eventos sanitizados e mantenha o fluxo ativo durante a verificação. A expressão abaixo descarta os metadados da requisição e as mensagens que não pertencem à sonda.
+
+```sh
+npx --no-install wrangler tail --config wrangler.homologacao.jsonc --format json |
+  jq -c --unbuffered '.logs[]?.message[]? | strings | fromjson? | select(.event == "foodflow.homologacao") | {event, failure, cleanupFailure}'
+```
+
+No primeiro terminal, execute:
+
+```sh
+npm run cloudflare:verify
+```
+
+Em caso de 503, preserve apenas o JSON por etapas. Um erro em `binding` ocorre antes de negociar uma conexão. `28P01` aponta para autenticação recusada. `HYPERDRIVE_POOL_ACQUIRE` identifica uma falha do Hyperdrive ao obter uma conexão de origem. Falhas nas etapas `schema` e `permissões` pressupõem que a consulta de prova funcionou. Um 503 sem JSON pode indicar uma versão anterior ou uma falha fora da sonda. Use a telemetria do Worker e do Hyperdrive para distinguir encerramento por limite de CPU, erro de rede e falha da origem.
+
+- [Driver pg com Hyperdrive](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/)
+- [Diagnóstico oficial de erros Hyperdrive](https://developers.cloudflare.com/hyperdrive/observability/troubleshooting/)
+- [Limites dos Workers](https://developers.cloudflare.com/workers/platform/limits/)

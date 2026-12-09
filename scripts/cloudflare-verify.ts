@@ -1,4 +1,11 @@
 import { z } from "zod";
+import { probeStages } from "../src/lib/homologation-diagnostics";
+
+const issue = z.object({ stage: z.enum(probeStages),
+  category: z.enum(["verificação", "rede", "autenticação", "permissões", "conexão", "recursos", "postgresql", "hyperdrive", "desconhecida"]),
+  code: z.string().regex(/^[A-Z0-9_]{3,40}$/), sqlstate: z.string().regex(/^[A-Z0-9]{5}$/).optional() });
+const diagnostic = z.object({ version: z.literal(1), completed: z.array(z.enum(probeStages)).max(probeStages.length),
+  failure: issue.optional(), cleanupFailure: issue.optional() });
 import { mercadoPagoEndpoints, publishedAppOrigin } from "../src/lib/app-origin";
 
 try {
@@ -17,6 +24,9 @@ try {
   });
   if (!response.ok) {
     console.error(`A verificação do Worker retornou HTTP ${response.status}.`);
+    const report = diagnostic.safeParse(await response.json().catch(() => undefined));
+    if (report.success) console.error(JSON.stringify(report.data));
+    else if (response.status === 503) console.error("Resposta sem diagnóstico por etapas. Confira a versão implantada e os eventos do Worker.");
     process.exitCode = 1;
   } else {
     z.object({ hyperdrive: z.literal(true), schemaReady: z.literal(true), restrictedRole: z.literal(true) }).parse(await response.json());

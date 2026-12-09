@@ -23,18 +23,28 @@ export function workerContext() {
   try { return getCloudflareContext(); } catch { return undefined; }
 }
 
+export function workerDatabaseConnection(context: NonNullable<ReturnType<typeof workerContext>>) {
+  const env = context.env as { NEON_HYPERDRIVE?: { connectionString?: string }; FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE?: string };
+  if (!env.NEON_HYPERDRIVE) throw Object.assign(new Error("Binding Hyperdrive ausente."), { code: "BINDING_MISSING" });
+  const connectionString = env.NEON_HYPERDRIVE.connectionString;
+  let url: URL;
+  try { url = new URL(connectionString ?? ""); }
+  catch { throw Object.assign(new Error("Configuração Hyperdrive inválida."), { code: "BINDING_INVALID" }); }
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname) {
+    throw Object.assign(new Error("Configuração Hyperdrive inválida."), { code: "BINDING_INVALID" });
+  }
+  if (env.FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE === "true" && url.username !== "foodflow_homolog_runtime") {
+    throw Object.assign(new Error("Vincule o Hyperdrive ao papel restrito."), { code: "ROLE_MISMATCH" });
+  }
+  return connectionString!;
+}
+
 export function db() {
   const context = workerContext();
   if (context) {
     const registered = workerPools.get(context.ctx);
     if (registered) return registered;
-    const binding = (context.env as { NEON_HYPERDRIVE?: { connectionString: string } }).NEON_HYPERDRIVE;
-    if (!binding) throw new Error("Configure NEON_HYPERDRIVE para a branch Neon deste Worker.");
-    if ((context.env as Record<string, unknown>).FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE === "true" &&
-        new URL(binding.connectionString).username !== "foodflow_homolog_runtime") {
-      throw new Error("Vincule o Hyperdrive ao papel restrito de homologação.");
-    }
-    const workerDb = connect(binding.connectionString, true);
+    const workerDb = connect(workerDatabaseConnection(context), true);
     workerPools.set(context.ctx, workerDb);
     // Register cleanup with Next's request lifecycle to avoid cross-request sockets on Workers.
     after(async () => { await workerDb.$client.end(); });

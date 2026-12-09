@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { probeHyperdrive } from "@/lib/homologation-probe";
 import { db, workerContext } from "@/lib/db";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -9,6 +10,14 @@ export async function GET(request: Request) {
   if (!secret || secret.length < 32 || process.env.FOODFLOW_ENVIRONMENT !== "homologacao") return new Response(null, { status: 404 });
   if (!timingSafeEqual(digest(request.headers.get("authorization") ?? ""), digest(`Bearer ${secret}`))) {
     return new Response(null, { status: 401 });
+  }
+  if (process.env.VERCEL !== "1") {
+    const report = await probeHyperdrive();
+    if (report.failure) console.error(JSON.stringify({ event: "foodflow.homologacao", failure: report.failure, cleanupFailure: report.cleanupFailure }));
+    return Response.json(report, {
+      status: report.failure ? 503 : 200,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
   try {
     const context = workerContext();

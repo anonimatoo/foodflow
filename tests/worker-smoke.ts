@@ -67,6 +67,21 @@ try {
     const health = await fetch(`${base}/api/internal/homologacao`, { headers: { authorization: `Bearer ${fixture}` } });
     const report = health.ok ? await health.json() : undefined;
     if (report?.schemaReady !== true || report.restrictedRole !== true) throw new Error("A verificação de homologação do Worker falhou.");
+    if (report.version !== 1 || report.completed?.at(-1) !== "encerramento") throw new Error("Diagnóstico incompleto.");
+    const unauthorized = await fetch(`${base}/api/internal/homologacao`);
+    if (unauthorized.status !== 401 || await unauthorized.text()) throw new Error("A rota expôs o diagnóstico sem autenticação.");
+
+    const admin = new Pool({ connectionString: smoke.url });
+    try {
+      await admin.query("revoke UPDATE on public.order_payments from foodflow_homolog_runtime");
+      const denied = await fetch(`${base}/api/internal/homologacao`, { headers: { authorization: `Bearer ${fixture}` } });
+      const diagnostic = await denied.json();
+      if (denied.status !== 503 || diagnostic.failure?.stage !== "permissões" || diagnostic.failure?.code !== "PERMISSIONS_MISSING" ||
+          diagnostic.completed?.at(-1) !== "encerramento") throw new Error("A falha de permissão não foi diagnosticada.");
+    } finally {
+      await admin.query("grant UPDATE on public.order_payments to foodflow_homolog_runtime");
+      await admin.end();
+    }
     const finance = await fetch(`${base}/api/internal/finance`, { method: "POST", headers: { authorization: `Bearer ${fixture}` } });
     if (!finance.ok || (await finance.json()).checked !== 0) throw new Error("A verificação do lote financeiro desativado falhou.");
     console.log("Workerd respondeu via Hyperdrive local e validou as rotas internas de homologação.");
