@@ -168,3 +168,4 @@ Em caso de 503, preserve apenas o JSON por etapas. Um erro em `binding` ocorre a
 - [Driver pg com Hyperdrive](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/)
 - [Diagnóstico oficial de erros Hyperdrive](https://developers.cloudflare.com/hyperdrive/observability/troubleshooting/)
 - [Limites dos Workers](https://developers.cloudflare.com/workers/platform/limits/)
+- [Issue OpenNext #1322 sobre falha de proxy com pg](https://github.com/opennextjs/opennextjs-cloudflare/issues/1322). O relato utilizou uma versão anterior. O mantenedor indica correção a partir de 1.20.15 e a versão do projeto é 1.20.20. A sonda reconhece a mensagem como `WORKER_PROXY_CONNECTION_FAILED`, sem assumir a mesma causa.

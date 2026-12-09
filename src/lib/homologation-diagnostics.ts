@@ -22,6 +22,10 @@ export function probeFailure(stage: Stage, error: unknown): Failure {
         return { stage, category, code };
       }
     }
+    if (message === "proxy request failed, cannot connect to the specified address." ||
+        message === "proxy request failed, cannot connect to the specified address") {
+      return { stage, category: "rede", code: "WORKER_PROXY_CONNECTION_FAILED" };
+    }
     if (message === "Connection terminated due to connection timeout") return { stage, category: "conexão", code: "CONNECT_TIMEOUT" };
     if (message === "Connection terminated unexpectedly") return { stage, category: "conexão", code: "CONNECTION_TERMINATED" };
     next = cause;
