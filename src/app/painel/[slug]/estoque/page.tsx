@@ -52,7 +52,8 @@ export default async function StockPage({ params }: { params: Promise<{ slug: st
       {stock.length > 0 && catalog.length > 0 && <section className="panel"><h2>Ficha técnica do produto</h2>
         <StockForm slug={slug} operation="recipe" ingredients={options} products={catalog} /></section>}
     </div>
-    <section className="panel"><h2>Saldos</h2>
+    <section className="panel"><div className="heading"><h2>Saldos</h2>
+      <a href={`/painel/${slug}/estoque.csv`}>Exportar estoque CSV</a></div>
       {!stock.length && <p>Nenhum ingrediente cadastrado.</p>}
       <ul>{stock.map((item) => <li key={item.id}>
         <strong>{item.name}</strong> · {quantity(item.balance, item.unit)} · Mínimo {quantity(item.minimum, item.unit)}

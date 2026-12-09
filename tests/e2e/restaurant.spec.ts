@@ -290,6 +290,11 @@ test("registra ingrediente e compra e usa a ficha no simulador", async ({ page }
   await movement.getByLabel("Custo total da compra em reais").fill("60,00");
   await movement.getByRole("button", { name: "Registrar movimento" }).click();
   await expect(page.getByText("Abaixo do mínimo")).toHaveCount(0);
+  const csv = await page.request.get("/painel/bistro-ficha/estoque.csv");
+  expect(csv.status()).toBe(200);
+  expect(await csv.text()).toContain("Café em grão;g;1000,000;500,000;não;60,00;1000,000");
+  const anonymous = await page.request.get("/painel/bistro-azul/estoque.csv");
+  expect(anonymous.status()).toBe(404);
   const recipe = page.getByRole("heading", { name: "Ficha técnica do produto" }).locator("..");
   await recipe.getByLabel("Rendimento em porções").fill("2");
   await recipe.getByLabel("Quantidade").fill("50");

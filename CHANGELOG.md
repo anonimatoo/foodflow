@@ -65,3 +65,5 @@
 - Estoque de ingredientes com mínimo, compras, saídas por consumo ou desperdício e histórico. Fichas por produto e cálculo por porção pelo último custo informado.
 - Baixa automática de ingredientes da ficha ao liberar pedidos pagos. A composição é registrada no pedido, e a falta de saldo bloqueia a cozinha sem baixa parcial. Reembolsos não estornam ingredientes já consumidos.
 - Inspeção explícita da identidade Neon e validação de timestamps e hashes das migrações remotas antes de aplicar mudanças.
+- Configuração explícita do Worker de homologação, com binding Hyperdrive existente, verificação de papel PostgreSQL restrito e envio protegido de segredos sandbox.
+- Exportação de saldos e último custo de compra de ingredientes em CSV por restaurante.
