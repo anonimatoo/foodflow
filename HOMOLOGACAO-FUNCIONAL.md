@@ -49,3 +49,7 @@ npx --no-install wrangler tail --config wrangler.homologacao.jsonc --format json
 ```
 
 Guarde somente a saída filtrada. O comando omite cabeçalhos, cookies, parâmetros e mensagens brutas.
+
+## Primeira execução remota
+
+Na revisão publicada após a correção do Hyperdrive, cadastro, login, logout, acesso protegido e isolamento entre restaurantes passaram. A equipe de cozinha recebeu o acesso esperado e teve o CSV de estoque bloqueado. A ação de remoção apresentou erro no painel e o acesso de cozinha ainda respondeu 200 naquela rodada. A ficha técnica apresentou erro antes da confirmação de gravação, após compra e leitura do CSV bem-sucedidas. O catálogo também apresentou erro intermitente no painel durante o fluxo de publicação. Checkout remoto, responsividade completa, validação financeira, impressão e administração positiva seguem em aberto. Nenhuma medida de CPU ou memória foi inferida dos sintomas.

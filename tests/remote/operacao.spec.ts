@@ -28,7 +28,9 @@ async function read(page: Page, path: string) {
 function observeMutations(page: Page) {
   page.on("response", (response) => {
     if (response.request().method() === "POST" && response.status() >= 400) {
-      console.log(`Mutação de homologação retornou HTTP ${response.status()}`);
+      const ray = response.headers()["cf-ray"];
+      const correlation = ray && /^[0-9a-f]{16,32}-[A-Z]{3}$/.test(ray) ? ` Ray ${ray}.` : "";
+      console.log(`${new Date().toISOString()} · Mutação de homologação retornou HTTP ${response.status()}.${correlation}`);
     }
   });
 }
@@ -121,6 +123,7 @@ test("equipe e acesso de cozinha", async ({ page, browser, baseURL }) => {
       expect((await read(staff, `/painel/${slug}/cozinha`)).status).toBe(200);
       expect((await read(staff, `/painel/${slug}/estoque.csv`)).status).toBe(404);
       await page.getByRole("button", { name: "Remover acesso" }).click();
+      await expect(page.getByRole("status")).toHaveText("Equipe atualizada.");
       await expect(page.getByText(`hml-equipe-${tag}@example.test`, { exact: true })).toHaveCount(0);
       expect((await read(staff, `/painel/${slug}/cozinha`)).status).toBe(404);
     });
@@ -154,7 +157,9 @@ test("estoque, CSV, ficha e custos", async ({ page }) => {
       await recipe.getByLabel("Rendimento em porções").fill("2");
       await recipe.getByLabel("Quantidade").fill("50");
       await recipe.getByRole("button", { name: "Salvar ficha técnica" }).click();
-      await page.getByText(/Produto HML · 2 porções/).click();
+      const savedRecipe = page.getByText(/Produto HML · 2 porções/);
+      await expect(savedRecipe).toBeVisible();
+      await savedRecipe.click();
       await page.getByRole("link", { name: "Simular margem com esta ficha" }).click();
       await expect(page.getByLabel("Preço de venda")).toHaveValue("8,50");
       await expect(page.getByLabel("Custo total da receita")).toHaveValue("3,00");
