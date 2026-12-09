@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
-import { authenticate, createRestaurant } from "@/lib/accounts";
+import { authenticate, createRestaurant, createTeamAccount } from "@/lib/accounts";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
 import { createCategory, duplicateProduct, quickProduct, saveProduct } from "@/lib/catalog";
 import { z } from "zod";
@@ -28,6 +28,15 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   }
   await startSession(userId);
   redirect(`/painel/${data.data.slug}`);
+}
+
+export async function registerTeamAccount(_: FormState, form: FormData): Promise<FormState> {
+  const data = credentials.safeParse(Object.fromEntries(form));
+  if (!data.success) return { error: "Informe um e-mail e uma senha válida." };
+  const userId = await createTeamAccount(data.data.email, data.data.password);
+  if (!userId) return { error: "Não foi possível criar a conta. Se já tem cadastro, entre com seu e-mail." };
+  await startSession(userId);
+  redirect("/painel");
 }
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {

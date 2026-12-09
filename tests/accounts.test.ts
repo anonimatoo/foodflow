@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { mayEditMenu, restaurantAccess } from "../src/lib/access";
 import { authenticate, createRestaurant } from "../src/lib/accounts";
 import { db } from "../src/lib/db";
-import { memberships, products, users } from "../src/lib/schema";
+import { financialAudit, memberships, products, users } from "../src/lib/schema";
 import { listProducts } from "../src/lib/menu";
 import { testPostgres } from "./postgres";
 
@@ -320,4 +320,25 @@ it("agrega MRR anual e custos lançados sem usar o preço atual do catálogo", a
   expect(report.active - before.active).toBe(1);
   expect(report.mrrCents - before.mrrCents).toBe(1000);
   expect(report.operatingMonthCents - before.operatingMonthCents).toBe(300);
+});
+
+it("gerencia a equipe por restaurante sem remover proprietários e sem duplicar auditoria", async () => {
+  const { updateRestaurantTeam } = await import("../src/lib/restaurant-team");
+  const first = { ...restaurant, slug: "equipe-a", email: "equipe-a@example.test" };
+  const second = { ...restaurant, slug: "equipe-b", email: "equipe-b@example.test" };
+  const owner = await createRestaurant(first);
+  const other = await createRestaurant(second);
+  const assign = { operation: "save", userId: other, role: "kitchen" } as const;
+  expect(await updateRestaurantTeam(other, first.slug, assign)).toBe("forbidden");
+  const outcomes = await Promise.all([updateRestaurantTeam(owner, first.slug, assign), updateRestaurantTeam(owner, first.slug, assign)]);
+  expect(outcomes.sort()).toEqual(["saved", "unchanged"]);
+  expect((await restaurantAccess(other, first.slug))?.role).toBe("kitchen");
+  expect((await restaurantAccess(other, second.slug))?.role).toBe("owner");
+  expect(await updateRestaurantTeam(owner, first.slug, { ...assign, userId: owner })).toBe("unavailable");
+  expect(await updateRestaurantTeam(owner, first.slug, { operation: "remove", userId: owner })).toBe("unavailable");
+  expect(await updateRestaurantTeam(owner, first.slug, { operation: "remove", userId: other })).toBe("saved");
+  expect(await restaurantAccess(other, first.slug)).toBeUndefined();
+  expect((await restaurantAccess(other, second.slug))?.role).toBe("owner");
+  const history = await db().select({ action: financialAudit.action }).from(financialAudit).where(eq(financialAudit.actorId, owner));
+  expect(history.map(({ action }) => action).sort()).toEqual(["access.team_removed", "access.team_role.kitchen"]);
 });

@@ -23,3 +23,9 @@ A continuidade inclui catálogo administrável, checkout de visitante em sandbox
 
 - [Planos, assinaturas e Smart Pricing](PRICING.md)
 - [Checkout e guias do restaurante](RESTAURANT-SETUP.md)
+
+## Equipe do restaurante
+
+Em `/cadastro/equipe`, colaboradores criam uma conta sem cadastrar um restaurante. Depois compartilham o código exibido em **Meus restaurantes** com o proprietário. Em **Equipe**, o proprietário vincula o código, escolhe a função e pode revogar o vínculo. A revogação afeta somente o restaurante selecionado. Alterações ficam registradas na trilha de auditoria.
+
+A avaliação de bibliotecas e sistemas externos está em [OPEN-SOURCE-AUDIT.md](OPEN-SOURCE-AUDIT.md).

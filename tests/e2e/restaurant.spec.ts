@@ -131,3 +131,33 @@ test("compara planos no navegador sem contratar", async ({ page }) => {
   await page.getByLabel("Pedidos pagos por mês").fill("1000");
   await expect(page.getByText("Plano mensal estimado mais econômico:")).toContainText("Unlimited");
 });
+
+test("proprietário concede e revoga acesso de cozinha sem expor a equipe", async ({ page, browser }) => {
+  const employee = await browser.newPage();
+  try {
+    await register(page, "bistro-equipe", "Bistrô Equipe");
+    await employee.goto("/cadastro/equipe");
+    await employee.getByLabel("E-mail").fill("bistro-colega@example.test");
+    await employee.getByLabel("Senha").fill(password);
+    await employee.getByRole("button", { name: "Criar conta de equipe" }).click();
+    await expect(employee).toHaveURL("/painel");
+    await expect(employee.getByText("Sua conta ainda não possui restaurantes vinculados.")).toBeVisible();
+    await page.getByRole("link", { name: "Equipe", exact: true }).click();
+    const code = await employee.getByLabel("Código para entrar em uma equipe").inputValue();
+    await page.getByLabel("Código da conta").fill(code);
+    await page.getByLabel("Função").selectOption("kitchen");
+    await page.getByRole("button", { name: "Adicionar à equipe" }).click();
+    await expect(page.getByRole("status")).toHaveText("Equipe atualizada.");
+
+    const origin = new URL(page.url()).origin;
+    expect((await employee.request.get(origin + "/painel/bistro-equipe/equipe")).status()).toBe(404);
+    expect((await employee.request.get(origin + "/painel/bistro-equipe/cozinha")).status()).toBe(200);
+    await page.getByRole("button", { name: "Remover acesso" }).click();
+    await expect(page.getByRole("heading", { name: "bistro-colega@example.test" })).toHaveCount(0);
+    expect((await employee.request.get(origin + "/painel/bistro-equipe/cozinha")).status()).toBe(404);
+    await employee.reload();
+    await expect(employee.getByText("Sua conta ainda não possui restaurantes vinculados.")).toBeVisible();
+  } finally {
+    await employee.close();
+  }
+});

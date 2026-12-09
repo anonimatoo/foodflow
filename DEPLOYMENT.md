@@ -6,7 +6,7 @@ A Vercel é a hospedagem inicial. Consulte [Homologação na Vercel](VERCEL.md) 
 
 ## Preflight de custo zero
 
-A documentação consultada apresenta Neon Free com até 100 projetos, até 10 branches por projeto, 100 CU-horas por mês por projeto e 5 GB de transferência pública conforme as condições da oferta. O Hyperdrive no Workers Free publica 100 mil consultas diárias. Consulte os limites de armazenamento do Neon, as regras de recuperação, CPU e tamanho comprimido do Worker antes de disponibilizar a aplicação. O GitHub Actions em runners padrão para repositórios públicos tem uso gratuito. Verifique métricas reais e possíveis mudanças de franquia. Nenhum plano foi contratado.
+A documentação consultada apresenta Neon Free com até 100 projetos, até 10 branches por projeto, 100 CU-horas por mês por projeto e 5 GB de transferência pública conforme as condições da oferta. O Hyperdrive no Workers Free publica 100 mil consultas diárias. Consulte os limites de armazenamento do Neon, as regras de recuperação, CPU e tamanho do Worker antes de disponibilizar a aplicação. O GitHub Actions em runners padrão para repositórios públicos tem uso gratuito. Verifique métricas reais e possíveis mudanças de franquia. Nenhum plano foi contratado.
 
 - [Planos Neon](https://neon.com/docs/introduction/plans)
 - [Preços de Hyperdrive](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
@@ -28,7 +28,7 @@ Para homologação remota autorizada:
 - [Node-postgres no Hyperdrive](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/)
 - [OpenNext para Cloudflare](https://opennext.js.org/cloudflare)
 
-A verificação local do pacote Worker mede o tamanho com `wrangler deploy --dry-run`, sem envio de código. Use o tamanho comprimido e o consumo medido em homologação para avaliar a franquia. Build e execução local não medem a CPU faturada pela conta remota.
+A verificação local do pacote Worker mede o tamanho com `wrangler deploy --dry-run`, sem envio de código. O limite publicado é de 64 MiB sem compressão. O Workers Free publica 100 mil requisições diárias e 10 ms de CPU por requisição HTTP. Meça também cadastro, login, montagem de checkout e webhook no ambiente remoto antes de escolher a infraestrutura. Build e execução local não medem a CPU faturada pela conta remota.
 
 ## Verificação remota e cron
 
@@ -36,7 +36,7 @@ O procedimento do projeto foodflow e os comandos do Codex estão em [Homologaç�
 
 O painel de TLS do Hyperdrive pode usar `verify-full` com a cadeia de confiança correspondente ao Neon. A verificação de channel binding do driver aplica-se às conexões PostgreSQL diretas e pooled. O Worker não consegue atestar do lado do aplicativo como o Hyperdrive negociou SCRAM com a origem. Se a política da conta exigir essa atestação, obtenha confirmação do provedor antes de liberar o endpoint.
 
-Depois de recuperar a configuração remota, use o shell do Codex com `CLOUDFLARE_HOMOLOGATION_URL` (origem HTTPS) e `FOODFLOW_HOMOLOGATION_CHECK_SECRET`, e rode `npm run cloudflare:verify`. No Worker configure `FOODFLOW_ENVIRONMENT=homologacao` e o mesmo segredo. O verificador não imprime a URL, os segredos ou metadados do banco.
+Depois de recuperar a configuração remota, use o shell do Codex com `CLOUDFLARE_HOMOLOGATION_URL` (origem HTTPS) e `FOODFLOW_HOMOLOGATION_CHECK_SECRET`, e rode `npm run cloudflare:verify`. No Worker configure `FOODFLOW_ENVIRONMENT=homologacao` e o mesmo segredo. O verificador só apresenta os endereços públicos após validar a página inicial e o diagnóstico autenticado. Forneça também APP_URL, NEXT_PUBLIC_APP_URL, MP_REDIRECT_URI e, se já definido, MP_WEBHOOK_URL com a mesma origem de homologação para obter as URLs do Mercado Pago. Nenhum segredo ou metadado do banco é impresso.
 
 Em uma implantação autorizada, configure um Cron Trigger de homologação, por exemplo `*/10 * * * *`, e `FOODFLOW_FINANCE_JOB_SECRET`. O wrapper repassa a execução ao endpoint interno autenticado em lotes. Essa etapa é independente do build e não ativa integrações financeiras sem os segredos e flags de sandbox.
 

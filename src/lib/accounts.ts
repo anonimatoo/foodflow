@@ -17,6 +17,13 @@ export async function createRestaurant(input: z.output<typeof registration>) {
   });
 }
 
+export async function createTeamAccount(email: string, password: string) {
+  const passwordHash = await hashPassword(password);
+  const [user] = await db().insert(users).values({ email, passwordHash })
+    .onConflictDoNothing({ target: users.email }).returning({ id: users.id });
+  return user?.id;
+}
+
 export async function authenticate(email: string, password: string) {
   const deadline = sql`now() + interval '15 minutes'`;
   const [limit] = await db().insert(loginLimits)

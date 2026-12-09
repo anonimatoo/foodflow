@@ -3,12 +3,15 @@
 import type { menuCategories, products } from "@/lib/schema";
 import { weekdays } from "@/lib/store-hours";
 import { useActionState } from "react";
-import { addCategory, login, register, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
+import { addCategory, login, register, registerTeamAccount, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
 
-export function AccountForm({ signup = false }: { signup?: boolean }) {
-  const [state, action, pending] = useActionState(signup ? register : login, {});
+export function AccountForm({ mode = "login" }: { mode?: "login" | "restaurant" | "team" }) {
+  const submit = { login, restaurant: register, team: registerTeamAccount }[mode];
+  const label = { login: "Entrar", restaurant: "Cadastrar restaurante", team: "Criar conta de equipe" }[mode];
+  const signup = mode !== "login";
+  const [state, action, pending] = useActionState(submit, {});
   return <form action={action} className="form">
-    {signup && <>
+    {mode === "restaurant" && <>
       <label>Nome fantasia<input name="tradeName" required maxLength={100} /></label>
       <label>Razão social<input name="legalName" required maxLength={150} /></label>
       <label>CNPJ<input name="cnpj" required inputMode="numeric" maxLength={20} /></label>
@@ -17,7 +20,7 @@ export function AccountForm({ signup = false }: { signup?: boolean }) {
     <label>E-mail<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
     <label>Senha{signup && <small>Use pelo menos 12 caracteres.</small>}<input name="password" type="password" required minLength={12} maxLength={128} autoComplete={signup ? "new-password" : "current-password"} /></label>
     {state.error && <p className="error" role="alert">{state.error}</p>}
-    <button className="button" disabled={pending}>{pending ? "Aguarde…" : signup ? "Cadastrar restaurante" : "Entrar"}</button>
+    <button className="button" disabled={pending}>{pending ? "Aguarde…" : label}</button>
   </form>;
 }
 

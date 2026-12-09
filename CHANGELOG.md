@@ -44,3 +44,9 @@
 - Teste do total do checkout usa rótulo acessível do valor.
 - Preço anual opcional, calculadora, histórico de estimativas e demonstrativo do superadministrador com exportação CSV.
 - Recuperação voluntária de carrinho por link autenticado de 24 horas, sem disparo pelo WhatsApp.
+
+## Continuidade FoodFlow Pro X
+
+- Gestão de equipe por restaurante com vinculação de contas existentes, alteração de função, revogação de acesso e auditoria.
+- Auditoria inicial de dez projetos open source com licenças, avisos públicos e condições de integração.
+- Verificação HTTPS do Worker com página inicial e diagnóstico autenticado de banco antes de divulgar os endereços de integração.

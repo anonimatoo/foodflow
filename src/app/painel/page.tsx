@@ -17,5 +17,6 @@ export default async function Restaurants() {
     {isPlatformAdmin(userId) && <Link className="button secondary" href="/admin">Administração FoodFlow Pro</Link>}
     {restaurants.length ? <ul className="restaurant-list">{restaurants.map((item) =>
       <li key={item.slug}><Link href={`/painel/${item.slug}`}>{item.name}</Link></li>)}</ul> : <p>Sua conta ainda não possui restaurantes vinculados.</p>}
+    <label>Código para entrar em uma equipe<input readOnly value={userId} /></label>
   </section>;
 }
