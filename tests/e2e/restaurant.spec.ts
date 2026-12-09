@@ -211,8 +211,9 @@ test("imprime comanda térmica do pedido pago e protege o documento entre restau
     const tenant = (await client.query("select id from tenants where slug = $1", ["bistro-comanda"])).rows[0].id;
     const product = (await client.query("insert into products(tenant_id, name, description, price_cents) values ($1, 'Risoto', '', 4200) returning id", [tenant])).rows[0].id;
     await client.query(`insert into orders(id, tenant_id, number, idempotency_key, request_hash, subtotal_cents,
-      financial_status, operational_status, expires_at)
-      values ($1, $2, 42, $3, 'fixture-comanda', 4200, 'approved', 'confirmed', now() + interval '1 hour')`,
+      financial_status, operational_status, created_at, expires_at, checkout)
+      values ($1, $2, 42, $3, 'fixture-comanda', 4200, 'approved', 'confirmed', now() - interval '45 minutes',
+        now() + interval '1 hour', jsonb_build_object('modality', 'pickup', 'preparationMinutes', 20))`,
     [orderId, tenant, randomUUID()]);
     await client.query(`insert into order_items(tenant_id, order_id, product_id, product_name, notes, unit_price_cents, quantity)
       values ($1, $2, $3, 'Risoto', 'Sem queijo', 4200, 1)`, [tenant, orderId, product]);
@@ -221,6 +222,10 @@ test("imprime comanda térmica do pedido pago e protege o documento entre restau
   }
 
   await page.getByRole("link", { name: "Painel da cozinha" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 pedido em atraso");
+  const priorities = page.getByRole("button", { name: "Priorizar atrasados" });
+  await priorities.click();
+  await expect(priorities).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("link", { name: "Imprimir comanda" }).click();
   const ticket = page.getByRole("article", { name: "Comanda de 80 mm" });
   await expect(ticket).toContainText("Risoto");

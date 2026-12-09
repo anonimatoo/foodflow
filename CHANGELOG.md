@@ -57,3 +57,4 @@
 - Extração local de texto de cardápios PDF, correção manual e importação como rascunho, com verificação de duplicidade por restaurante.
 - Preflight de token e permissões de leitura Cloudflare para o executor de homologação.
 - Primeira visão do Financial Guard no painel de pagamentos, com evidências de confirmação incompleta ou pedido bloqueado para a cozinha.
+- Indicador de atraso na cozinha e ordenação opcional pela maior demora em relação à meta de preparo registrada.

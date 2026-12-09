@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { kitchenTiming } from "@/lib/kitchen-timing";
 import type { kitchenOrders } from "@/lib/kitchen";
 import { advanceOrder } from "./actions";
 
@@ -18,6 +19,7 @@ export function KitchenBoard({ slug, orders, canPrint }: { slug: string; orders:
   const audio = useRef<AudioContext | null>(null);
   const previous = useRef<Set<string>>(new Set());
   const [sound, setSound] = useState(false);
+  const [prioritizeDelays, setPrioritizeDelays] = useState(false);
   useEffect(() => {
     const start = window.setTimeout(() => setNow(Date.now()), 0);
     const timer = window.setInterval(() => {
@@ -47,6 +49,12 @@ export function KitchenBoard({ slug, orders, canPrint }: { slug: string; orders:
     }
     previous.current = current;
   }, [orders, sound]);
+  const tickets = orders.map((order) => ({
+    order,
+    ...kitchenTiming(order.createdAt, ["confirmed", "preparing"].includes(order.state) ? order.preparationMinutes : undefined, now),
+  }));
+  if (prioritizeDelays) tickets.sort((first, second) => second.overdueMinutes - first.overdueMinutes);
+  const delayed = tickets.filter((ticket) => ticket.overdueMinutes > 0).length;
   return <>
     <div className="actions no-print">
       <button type="button" className="button secondary" aria-pressed={sound} onClick={async () => {
@@ -59,14 +67,18 @@ export function KitchenBoard({ slug, orders, canPrint }: { slug: string; orders:
         } catch { setSound(false); }
       }}>{sound ? "Silenciar alertas" : "Ativar alerta de novos pedidos"}</button>
       <button type="button" className="button secondary" onClick={() => router.refresh()}>Atualizar painel</button>
+      <button type="button" className="button secondary" aria-pressed={prioritizeDelays}
+        onClick={() => setPrioritizeDelays(!prioritizeDelays)}>Priorizar atrasados</button>
     </div>
+    {orders.length > 0 && <p role="status">{delayed} {delayed === 1 ? "pedido em atraso" : "pedidos em atraso"}</p>}
     {orders.length === 0 ? <p>Nenhum pedido pago em operação.</p> : <ul className="menu-grid">
-      {orders.map((order) => <li key={order.id} className="panel kitchen-ticket">
+      {tickets.map(({ order, elapsedMinutes, overdueMinutes }) => <li key={order.id} className="panel kitchen-ticket">
         <h2>Pedido #{order.number}</h2>
         <p>{statuses[order.state as keyof typeof statuses]} · {order.modality === "delivery" ? "Entrega" : "Retirada"}</p>
-        <p>Recebido às {clock.format(new Date(order.createdAt))}{now > 0 && ` · há ${Math.max(0, Math.floor((now - Date.parse(order.createdAt)) / 60_000))} min`}</p>
+        <p>Recebido às {clock.format(new Date(order.createdAt))}{now > 0 && ` · há ${elapsedMinutes} min`}</p>
         {order.deliveryAddress && <p>Entrega: {order.deliveryAddress}</p>}
         {order.preparationMinutes && <p>Meta de preparo: {order.preparationMinutes} min.</p>}
+        {overdueMinutes > 0 && <p className="error">Atrasado há {overdueMinutes} min.</p>}
         <ul className="product-list">{order.items.map((item) => <li key={item.id}>
           <div><strong>{item.quantity} × {item.productName}</strong>{item.options.map(({ group, label }) => <p key={`${group}-${label}`}>{group}: {label}</p>)}{item.comboItems.map((name, index) => <p key={index}>Inclui: {name}</p>)}{item.notes && <p>{item.notes}</p>}</div>
         </li>)}</ul>
