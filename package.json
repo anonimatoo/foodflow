@@ -24,7 +24,8 @@
     "cloudflare:verify": "tsx scripts/cloudflare-verify.ts",
     "mp:verify": "tsx scripts/mercado-pago-verify.ts",
     "vercel:verify": "tsx scripts/vercel-verify.ts",
-    "cloudflare:preflight": "tsx scripts/cloudflare-preflight.ts"
+    "cloudflare:preflight": "tsx scripts/cloudflare-preflight.ts",
+    "homologacao:diagnostico": "tsx scripts/homologation-diagnostics.ts"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",

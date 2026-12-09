@@ -48,3 +48,20 @@ Em uma implantação autorizada, configure um Cron Trigger de homologação, por
 
 - [Conectar Hyperdrive ao Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/)
 - [TLS no Hyperdrive](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/)
+
+## Diagnóstico central e execução autorizada
+
+No Codex Cloud, os segredos ficam no Vault e precisam estar vinculados ao executor da tarefa como variáveis de runtime. Vínculos a outro ambiente ou segredos do GitHub Actions não são automaticamente fornecidos ao shell atual. O CI padrão executa testes com PostgreSQL local e fixtures. Somente o job opcional de homologação consulta as referências protegidas de seu próprio ambiente GitHub.
+
+- **Formato e disponibilidade:** `npm run homologacao:diagnostico`.
+- **Provas de leitura:** `npm run homologacao:diagnostico -- --remote`. A saída lista somente nomes e estados. Consulte `npm run cloudflare:preflight` e `npx wrangler whoami` para complementar a verificação de leitura. Confirme o plano e os escopos de escrita antes de criar o Worker ou Hyperdrive.
+- **Neon:** o endpoint solicitado recentemente corresponde ao identificador conhecido de produção. Não use esse endpoint na homologação. Obtenha as URLs direta e pooled somente depois de confirmar a branch `homologacao` pela API Neon. Os comandos remotos de migração exigem TLS e channel binding. A configuração Hyperdrive associa a origem direta da mesma branch.
+- **Execução alternativa:** em um terminal autorizado, injete as variáveis pelo gerenciador local do proprietário e use a mesma sequência de diagnóstico, validação de branch, migração e implantação. Com Node.js 24, variáveis podem ser carregadas por `node --env-file=/caminho/privado --import tsx scripts/homologation-diagnostics.ts --remote`. Mantenha o arquivo fora do repositório e com acesso restrito. Os comandos npm e Wrangler precisam receber as mesmas variáveis no ambiente do processo. O HTTP 403 do GitHub para administração do ambiente não impede a implantação manual autorizada.
+- **Separação:** token Cloudflare, API Key do Neon e URL direta de migração são do executor. O Worker recebe o binding Hyperdrive e os segredos do próprio runtime. As credenciais Mercado Pago de produção ficam fora de homologação. As origens e URLs de callback só são preenchidas após confirmação da implantação HTTPS. O código usa `FOODFLOW_ENVIRONMENT`. As sessões atuais são persistidas no PostgreSQL e não usam `AUTH_SECRET`.
+
+### Rotação de credenciais
+
+1. Gere e teste uma nova credencial Cloudflare no diagnóstico de leitura e confirme escopos no painel. Atualize o Vault antes de planejar a revogação da anterior. Use a mesma sequência para a API Key Neon.
+2. Ao rotacionar a senha Neon, atualize em conjunto as conexões direta e pooled e a origem do Hyperdrive. Valide com TLS, channel binding e metadados da branch. Use as credenciais de produção somente no ambiente autorizado para elas.
+3. No Mercado Pago sandbox, atualize token, Client Secret e segredo do webhook de forma coordenada com a configuração da aplicação. Confirme OAuth, atualização de tokens e webhook assinado após a troca.
+4. Para a chave de criptografia, siga o procedimento com `TOKEN_ENCRYPTION_PREVIOUS_KEY` no [guia Mercado Pago](MERCADO-PAGO.md). Conserve leitura com a chave anterior até que a atualização das conexões seja verificada. As sessões no banco não dependem dessa chave.
