@@ -112,7 +112,7 @@ export const orders = pgTable("orders", {
   expiresAt: timestamp({ withTimezone: true }).notNull(),
   checkout: jsonb().$type<{
     customerName: string; email: string; phone: string; modality: "pickup" | "delivery"; address: string;
-    shopName: string; legalName: string; cnpj: string; preparationMinutes: number; termsVersion: string; whatsappReminder?: boolean;
+    shopName: string; legalName: string; cnpj: string; preparationMinutes: number; termsVersion: string; maxInstallments?: number; whatsappReminder?: boolean;
   }>(),
   deliveryFeeCents: integer().notNull().default(0),
   discountCents: bigint({ mode: "number" }).notNull().default(0),
@@ -154,6 +154,9 @@ export const tenantSettings = pgTable("tenant_settings", {
   logoUrl: text(),
   bannerUrl: text(),
   brandColor: text().notNull().default("#047857"),
+  businessAddress: text(),
+  cancellationPolicy: text(),
+  maxInstallments: integer().notNull().default(12),
   whatsapp: text(),
   preparationMinutes: integer(),
   deliveryFeeCents: integer(),
@@ -162,6 +165,7 @@ export const tenantSettings = pgTable("tenant_settings", {
 }, (table) => [
   check("restaurant_delivery_rules", sql`${table.minimumCents} >= 0 and ${table.deliveryFeeCents} >= 0 and ${table.preparationMinutes} between 1 and 720`),
   check("tenant_brand_color_hex", sql`${table.brandColor} ~ '^#[0-9A-Fa-f]{6}$'`),
+  check("tenant_installments_range", sql`${table.maxInstallments} between 1 and 12`),
   check("tenant_whatsapp_brazil", sql`${table.whatsapp} ~ '^55[1-9][1-9][0-9]{8,9}$'`),
 ]);
 
@@ -195,6 +199,9 @@ export const orderPayments = pgTable("order_payments", {
   orderId: uuid().primaryKey(),
   sellerId: text().notNull(),
   commissionCents: bigint({ mode: "number" }).notNull().default(0),
+  providerFeeCents: bigint({ mode: "number" }),
+  providerNetCents: bigint({ mode: "number" }),
+  confirmedAt: timestamp({ withTimezone: true }),
   method: text().$type<"pix" | "card">().notNull().default("pix"),
   providerPaymentId: text().unique(),
   pixCode: text(),
@@ -219,17 +226,104 @@ export const menuAssets = pgTable("menu_assets", {
 export const messageBudgets = pgTable("message_budgets", {
   tenantId: uuid().primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
   monthlyMicros: bigint({ mode: "number" }).notNull().default(0),
+  dailyLimit: integer().notNull().default(30),
   allowPaid: boolean().notNull().default(false),
-}, (table) => [check("message_budget_nonnegative", sql`${table.monthlyMicros} >= 0`)]);
+}, (table) => [check("message_budget_nonnegative", sql`${table.monthlyMicros} >= 0`),
+  check("message_budget_daily_range", sql`${table.dailyLimit} between 0 and 5000`)]);
 
 export const messageReservations = pgTable("message_reservations", {
   tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
   eventHash: text().notNull(),
   billingMonth: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   micros: bigint({ mode: "number" }).notNull(),
   state: text().$type<"reserved" | "consumed" | "released">().notNull().default("reserved"),
 }, (table) => [
   primaryKey({ columns: [table.tenantId, table.eventHash] }),
   index("messages_by_billing_month").on(table.tenantId, table.billingMonth),
+  index("messages_by_billing_day").on(table.tenantId, table.createdAt),
   check("message_reservation_valid", sql`${table.micros} >= 0 and ${table.state} in ('reserved', 'consumed', 'released')`),
 ]);
+
+export const checkoutCoupons = pgTable("checkout_coupons", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id),
+  code: text().notNull(),
+  kind: text().$type<"fixed" | "percent">().notNull(),
+  amount: integer().notNull(),
+  minimumCents: integer().notNull().default(0),
+  active: boolean().notNull().default(true),
+  maxUses: integer(),
+  expiresAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  unique("checkout_coupon_tenant_code").on(table.tenantId, table.code),
+  unique("checkout_coupon_tenant_id").on(table.tenantId, table.id),
+  check("checkout_coupon_terms_valid", sql`${table.amount} > 0 and ${table.minimumCents} >= 0
+    and (${table.maxUses} is null or ${table.maxUses} > 0)
+    and (${table.kind} = 'fixed' or (${table.kind} = 'percent' and ${table.amount} < 10000))`),
+]);
+
+export const couponRedemptions = pgTable("coupon_redemptions", {
+  tenantId: uuid().notNull(),
+  orderId: uuid().primaryKey(),
+  couponId: uuid().notNull(),
+  discountCents: bigint({ mode: "number" }).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
+  foreignKey({ columns: [table.tenantId, table.couponId], foreignColumns: [checkoutCoupons.tenantId, checkoutCoupons.id] }),
+  index("coupon_redemptions_by_coupon").on(table.tenantId, table.couponId),
+  check("coupon_positive_redemption", sql`${table.discountCents} > 0`),
+]);
+
+export const billingPlans = pgTable("billing_plans", {
+  key: text().primaryKey(),
+  name: text().notNull(),
+  monthlyCents: integer().notNull(),
+  orderFeeCents: integer().notNull(),
+  trialDays: integer().notNull().default(0),
+  active: boolean().notNull().default(true),
+}, (table) => [
+  check("billing_plan_amounts_valid", sql`${table.monthlyCents} >= 0 and ${table.orderFeeCents} >= 0 and ${table.trialDays} between 0 and 365`),
+]);
+
+export const billingAccounts = pgTable("billing_accounts", {
+  tenantId: uuid().primaryKey().references(() => tenants.id),
+  planKey: text().notNull().references(() => billingPlans.key),
+  state: text().$type<"trial" | "pending" | "active" | "past_due" | "cancelled">().notNull(),
+  trialUntil: timestamp({ withTimezone: true }),
+  monthlySnapshotCents: integer(),
+  orderFeeSnapshotCents: integer(),
+  providerReference: uuid().unique(),
+  providerSubscriptionId: text().unique(),
+  providerCheckoutUrl: text(),
+  providerPayerEmail: text(),
+  chargedCents: bigint({ mode: "number" }).notNull().default(0),
+  providerUpdatedAt: timestamp({ withTimezone: true }),
+  reconcileAfter: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  overrideKind: text().$type<"fixed" | "percent">(),
+  overrideAmount: integer(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("billing_accounts_reconcile_idx").on(table.reconcileAfter, table.tenantId),
+  check("billing_account_state_valid", sql`${table.state} in ('trial', 'pending', 'active', 'past_due', 'cancelled')`),
+  check("billing_account_override_valid", sql`(${table.overrideKind} is null and ${table.overrideAmount} is null) or
+    (${table.overrideKind} is not null and ${table.overrideAmount} is not null and ${table.overrideAmount} >= 0 and
+    (${table.overrideKind} = 'fixed' or (${table.overrideKind} = 'percent' and ${table.overrideAmount} < 10000)))`),
+]);
+
+export const financialAudit = pgTable("financial_audit", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().references(() => tenants.id),
+  actorId: uuid().references(() => users.id),
+  action: text().notNull(),
+  amountCents: bigint({ mode: "number" }),
+  reference: text(),
+  occurredAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("financial_audit_tenant_time").on(table.tenantId, table.occurredAt)]);
+
+export const metaConversations = pgTable("meta_conversations", {
+  tenantId: uuid().notNull().references(() => tenants.id),
+  peerHash: text().notNull(),
+  lastInboundAt: timestamp({ withTimezone: true }).notNull(),
+  optedOut: boolean().notNull().default(false),
+}, (table) => [primaryKey({ columns: [table.tenantId, table.peerHash] })]);

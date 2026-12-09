@@ -124,8 +124,8 @@ it("vincula o estado OAuth ao proprietário, consome uma vez e rejeita credencia
   const accessToken = "TEST-local-fixture";
   const redirect = await beginOAuth(tenantId, owner, {
     client: new OAuth(new MercadoPagoConfig({ accessToken })),
-    clientId: "fixture", clientSecret: "fixture",
-    redirectUri: "https://example.test/api/mercado-pago/callback", encryptionKey: key,
+    clientId: "fixture",
+    redirectUri: "https://example.test/api/mercado-pago/callback",
   });
   const url = new URL(redirect);
   const state = url.searchParams.get("state")!;
@@ -269,4 +269,40 @@ it("renova uma única vez sob concorrência e preserva vendedor e token rotacion
   expect(one?.encryptedTokens).toEqual(two?.encryptedTokens);
   expect(decryptSellerTokens(encryptionKey, tenantId, one!.encryptedTokens))
     .toEqual({ accessToken: "TEST-local-new", refreshToken: "fixture-new" });
+});
+
+it("reserva o único uso de cupom sem vender acima do limite em pedidos concorrentes", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const { checkoutCoupons, tenantSettings, couponRedemptions } = await import("../src/lib/schema");
+  const { createUnpaidOrder } = await import("../src/lib/orders");
+  const { quoteCoupon } = await import("../src/lib/coupons");
+  const owner = await createRestaurant({ ...restaurant, slug: "bistro-cupom", email: "cupom@example.test" });
+  const tenantId = (await restaurantAccess(owner, "bistro-cupom"))!.tenant.id;
+  const [product] = await db().insert(products).values({
+    tenantId, name: "Pizza", description: "", priceCents: 5000,
+  }).returning();
+  await db().insert(tenantSettings).values({ tenantId, preparationMinutes: 30 });
+  const [coupon] = await db().insert(checkoutCoupons).values({ tenantId, code: "FOOD10", kind: "percent", amount: 1000, maxUses: 1 }).returning();
+  expect(await quoteCoupon(randomUUID(), "FOOD10", 5000)).toBeNull();
+  expect(await quoteCoupon(tenantId, "food10", 5000)).toMatchObject({ discountCents: 500 });
+  const request = () => createUnpaidOrder(tenantId, {
+    key: randomUUID(), items: [{ productId: product.id, quantity: 1 }], expectedSubtotalCents: 5000, expectedTotalCents: 4500,
+    coupon: "FOOD10", method: "pix", guest: { customerName: "Pessoa Teste", email: "comprador@example.test",
+      phone: "11999999999", modality: "pickup", address: "", terms: "on" },
+  }, "65432");
+  const results = await Promise.all([request(), request()]);
+  expect(results.filter((item) => item.order)).toHaveLength(1);
+  expect(results.find((item) => item.order)?.order).toMatchObject({ totalCents: 4500, discountCents: 500 });
+  expect(results.find((item) => item.error)?.error).toBe("coupon_unavailable");
+  expect(await db().select().from(couponRedemptions).where(eq(couponRedemptions.couponId, coupon.id))).toHaveLength(1);
+});
+
+it("aplica limite diário atômico mesmo quando todas as mensagens têm estimativa zero", async () => {
+  const { setMessageBudget, reserveMessageBudget, messageBudgetSummary } = await import("../src/lib/message-budget");
+  const owner = await createRestaurant({ ...restaurant, slug: "bistro-limite-diario", email: "limite-diario@example.test" });
+  const tenantId = (await restaurantAccess(owner, "bistro-limite-diario"))!.tenant.id;
+  await setMessageBudget(tenantId, 0, false, 1);
+  const reservations = await Promise.all([reserveMessageBudget(tenantId, "teste-a", 0), reserveMessageBudget(tenantId, "teste-b", 0)]);
+  expect(reservations).toEqual(expect.arrayContaining(["reserved", "daily_limit"]));
+  expect(await messageBudgetSummary(tenantId)).toMatchObject({ dailyCount: 1, dailyLimit: 1 });
 });

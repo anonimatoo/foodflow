@@ -39,16 +39,19 @@ function Quote(props: Props & { items: { productId: string; quantity: number; no
   const { slug, items, pix, card, deliveryFee, minimum, preparationMinutes, requestId } = props;
   const enabled = pix || card;
   const [modality, setModality] = useState<"pickup" | "delivery">("pickup");
-  const [quote, refresh, pending] = useActionState(async () => {
+  const [quote, refresh, pending] = useActionState(async (_: unknown, form: FormData) => {
     try {
-      return await reviewCart(slug, items);
+      return await reviewCart(slug, items, String(form.get("coupon") ?? ""));
     } catch {
       return { error: "Não foi possível consultar o cardápio agora. Tente novamente." } as const;
     }
   }, null);
+  const applied = quote && "coupon" in quote ? quote.coupon : null;
+  const couponDiscount = applied?.discountCents ?? 0;
   const fee = modality === "delivery" ? (deliveryFee ?? 0) : 0;
   return <>
     {items.length ? <form action={refresh} className="form">
+      <label>Cupom <input name="coupon" maxLength={28} autoComplete="off" placeholder="Opcional" /></label>
       <button className="button" disabled={pending}>{pending ? "Consultando…" : "Conferir itens e preços"}</button>
     </form> : <p>Seu carrinho está vazio.</p>}
     {quote?.error && <p role="alert" className="error">{quote.error}</p>}
@@ -70,12 +73,14 @@ function Quote(props: Props & { items: { productId: string; quantity: number; no
       </li>)}</ul>
       <p className="quote-total">Subtotal <strong>{formatPrice(quote.subtotal + quote.discount)}</strong></p>
       <p className="quote-total">Descontos <strong>{formatPrice(quote.discount)}</strong></p>
+      {applied && <p className="quote-total">Cupom {applied.code}<strong>−{formatPrice(couponDiscount)}</strong></p>}
+      {"couponRejected" in quote && quote.couponRejected && <p>O cupom informado não foi aplicado.</p>}
       <p className="quote-total">Entrega <strong>{formatPrice(fee)}</strong></p>
-      <p className="quote-total">Total <strong>{formatPrice(quote.subtotal + fee)}</strong></p>
+      <p className="quote-total">Total <strong>{formatPrice(quote.subtotal + fee - couponDiscount)}</strong></p>
       {preparationMinutes && <p>Preparo estimado: {preparationMinutes} min</p>}
       {quote.subtotal < minimum && <p>Pedido mínimo de {formatPrice(minimum)}.</p>}
       {enabled && quote.subtotal >= minimum && <GuestForm
-        slug={slug} items={items} requestId={requestId} subtotal={quote.subtotal} total={quote.subtotal + fee}
+        slug={slug} items={items} requestId={requestId} subtotal={quote.subtotal} total={quote.subtotal + fee - couponDiscount} coupon={applied?.code ?? ""}
         deliveryFee={deliveryFee} modality={modality} setModality={setModality} pix={pix} card={card}
       />}
     </div>}
@@ -84,13 +89,14 @@ function Quote(props: Props & { items: { productId: string; quantity: number; no
   </>;
 }
 
-function GuestForm({ slug, items, requestId, subtotal, total, deliveryFee, modality, setModality, pix, card }: {
-  slug: string; items: unknown; requestId: string; subtotal: number; total: number;
+function GuestForm({ slug, items, requestId, subtotal, total, coupon, deliveryFee, modality, setModality, pix, card }: {
+  slug: string; items: unknown; requestId: string; subtotal: number; total: number; coupon: string;
   deliveryFee: number | null; modality: "pickup" | "delivery"; setModality: (value: "pickup" | "delivery") => void; pix: boolean; card: boolean;
 }) {
   const [state, action, pending] = useActionState(submitCheckout.bind(null, slug, items, requestId, subtotal, total), {});
   return <form className="form" action={action}>
     <h2>Dados para o pedido de teste</h2>
+    <input type="hidden" name="coupon" value={coupon} />
     <label>Nome<input name="customerName" autoComplete="name" required maxLength={120} /></label>
     <label>E-mail<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
     <label>Telefone<input name="phone" type="tel" autoComplete="tel" required maxLength={24} /></label>

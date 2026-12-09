@@ -39,7 +39,7 @@ export default async function TrackOrder({ params, searchParams }: {
     <h2>{expired ? "Prazo do pagamento encerrado" : status[order.financialStatus]}</h2>
     {operation[order.operationalStatus] && <p>{operation[order.operationalStatus]}</p>}
     {order.financialStatus === "approved" && order.operationalStatus === "awaiting_payment" && <p>Pagamento recebido fora do fluxo normal. O restaurante precisa revisar o pedido.</p>}
-    {seller?.providerSellerId === charge.sellerId && seller.publicKey && order.totalCents && <TestCard orderId={order.id} keyValue={seller.publicKey} total={order.totalCents} />}
+    {seller?.providerSellerId === charge.sellerId && seller.publicKey && order.totalCents && <TestCard orderId={order.id} keyValue={seller.publicKey} total={order.totalCents} maxInstallments={order.checkout?.maxInstallments ?? 12} />}
     {pending && !expired && charge.pixCode && <PixDetails code={charge.pixCode} expiresAt={order.expiresAt.toISOString()} />}
     {(await searchParams).consulta && <p role="status">Consulta temporariamente indisponível.</p>}
     {(charge.providerPaymentId || (!expired && charge.method === "pix")) && pending && <form className="form" action={retryPix.bind(null, id)}>

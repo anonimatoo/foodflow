@@ -1,8 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { and, asc, eq, gt, isNotNull, lte, sql } from "drizzle-orm";
+import { db } from "../db";
+import { messageReservations, metaConversations, orderPayments, orders } from "../schema";
 import { z } from "zod";
 import { resolveMessageReservation, reserveMessageBudget } from "../message-budget";
 import { publicRestaurant } from "../menu";
-import { classifyMetaOutbound, inboundReply } from "./assistant";
+import { classifyMetaOutbound, inboundReply, reminderEligible } from "./assistant";
 
 const envelope = z.object({
   object: z.literal("whatsapp_business_account"),
@@ -84,23 +87,83 @@ export async function processMetaWebhook(raw: unknown) {
     .slice(0, 3);
 
   for (const item of messages) {
-    if (classifyMetaOutbound("inbound_reply", Number(item.timestamp) * 1000) !== "service_window") continue;
-    const key = `meta:test:${item.id}`;
-    if (await reserveMessageBudget(restaurant.id, key, 0) !== "reserved") continue;
-    try {
-      const response = await fetch(config.endpoint, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messaging_product: "whatsapp", recipient_type: "individual", to: item.from, type: "text",
-          text: { preview_url: false, body: inboundReply(item.text!.body, restaurant.tradeName, menuUrl) },
-        }),
-        signal: AbortSignal.timeout(5000), redirect: "error",
-      });
-      await response.body?.cancel();
-      await resolveMessageReservation(restaurant.id, key, response.ok);
-    } catch {
-      // Keep the reservation on ambiguous transport failures to avoid duplicate sends.
+    const inboundAt = Number(item.timestamp) * 1000;
+    if (classifyMetaOutbound("inbound_reply", inboundAt) !== "service_window") continue;
+    const text = item.text!.body.trim();
+    const stop = /^(pare|stop|sair|cancelar avisos)$/i.test(text);
+    const resume = /^reativar avisos$/i.test(text);
+    const peerHash = metaPeer(restaurant.id, item.from);
+    if (peerHash) {
+      await db().insert(metaConversations).values({ tenantId: restaurant.id, peerHash,
+        lastInboundAt: new Date(inboundAt), optedOut: stop })
+        .onConflictDoUpdate({
+          target: [metaConversations.tenantId, metaConversations.peerHash],
+          set: { lastInboundAt: sql`greatest(${metaConversations.lastInboundAt}, ${new Date(inboundAt)})`, ...(stop || resume ? { optedOut: stop } : {}) },
+          setWhere: stop ? undefined : lte(metaConversations.lastInboundAt, new Date(inboundAt)),
+        });
     }
+    if (stop) continue;
+    await sendTestText(config, restaurant.id, `meta:test:${item.id}`, item.from, inboundReply(text, restaurant.tradeName, menuUrl));
   }
+}
+
+function metaPeer(tenantId: string, phone: string) {
+  const key = process.env.META_APP_SECRET;
+  return key && createHmac("sha256", key).update(`${tenantId}:${phone}`).digest("hex");
+}
+
+async function sendTestText(
+  config: NonNullable<ReturnType<typeof testSettings>>, tenantId: string, event: string, phone: string, body: string,
+) {
+  if (!config.recipients.has(phone) || await reserveMessageBudget(tenantId, event, 0) !== "reserved") return false;
+  try {
+    const response = await fetch(config.endpoint, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: phone,
+        type: "text", text: { preview_url: false, body } }),
+      signal: AbortSignal.timeout(5000), redirect: "error",
+    });
+    await response.body?.cancel();
+    await resolveMessageReservation(tenantId, event, response.ok);
+    return response.ok;
+  } catch {
+    // Keep the reservation on ambiguous transport failures to avoid duplicate sends.
+    return false;
+  }
+}
+
+export async function sendSandboxPaymentReminders(limit = 3) {
+  const config = testSettings();
+  if (!config || process.env.META_ENABLE_TEST_REMINDERS !== "true" || process.env.MP_ENVIRONMENT !== "sandbox") return 0;
+  const restaurant = await publicRestaurant(config.slug);
+  if (!restaurant) return 0;
+  const matches = await db().select().from(orders)
+    .innerJoin(orderPayments, and(eq(orderPayments.tenantId, orders.tenantId), eq(orderPayments.orderId, orders.id)))
+    .where(and(eq(orders.tenantId, restaurant.id), eq(orders.financialStatus, "awaiting_payment"),
+      lte(orders.createdAt, new Date(Date.now() - 8 * 60_000)), gt(orders.expiresAt, new Date(Date.now() + 2 * 60_000)),
+      isNotNull(orderPayments.providerPaymentId), sql`${orders.checkout}->>'whatsappReminder' = 'true'`,
+      sql`not exists (select 1 from ${messageReservations} where ${messageReservations.tenantId} = ${orders.tenantId}
+        and ${messageReservations.eventHash} = encode(sha256(convert_to('meta:reminder:' || ${orders.id}::text, 'UTF8')), 'hex'))`))
+    .orderBy(asc(orders.createdAt), asc(orders.id)).limit(limit);
+  let sent = 0;
+  for (const { orders: order } of matches) {
+    if (!order.checkout) continue;
+    const stored = order.checkout.phone;
+    const phone = stored.length <= 11 ? `55${stored}` : stored;
+    if (!config.recipients.has(phone)) continue;
+    const peerHash = metaPeer(restaurant.id, phone);
+    if (!peerHash) continue;
+    const [conversation] = await db().select().from(metaConversations).where(and(
+      eq(metaConversations.tenantId, restaurant.id), eq(metaConversations.peerHash, peerHash)));
+    if (!conversation || !reminderEligible({ createdAt: order.createdAt, expiresAt: order.expiresAt,
+      lastInboundAt: conversation.lastInboundAt, consent: order.checkout.whatsappReminder === true, optedOut: conversation.optedOut })) continue;
+    const [latest] = await db().select({ status: orders.financialStatus }).from(orders)
+      .where(and(eq(orders.id, order.id), eq(orders.tenantId, restaurant.id)));
+    if (latest?.status !== "awaiting_payment") continue;
+    const link = new URL(`/pedido/${order.id}`, config.publicUrl).href;
+    if (await sendTestText(config, restaurant.id, `meta:reminder:${order.id}`, phone,
+      `Seu pedido de teste ainda aguarda pagamento. Se já pagou, ignore este aviso. Consulte o pedido em ${link}.`)) sent++;
+  }
+  return sent;
 }

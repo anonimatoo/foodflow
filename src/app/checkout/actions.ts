@@ -4,13 +4,17 @@ import { z } from "zod";
 import { createUnpaidOrder } from "@/lib/orders";
 import { loadPaymentOrder, openPix, reconcilePayment, sandboxCardConfigured, sandboxPixConfigured, sellerConnection, openCardPayment } from "@/lib/mercado-pago/payments";
 
+import { quoteCoupon } from "@/lib/coupons";
 import { quoteCart } from "@/lib/checkout";
 import { publicRestaurant } from "@/lib/menu";
 
-export async function reviewCart(slug: string, items: unknown) {
+export async function reviewCart(slug: string, items: unknown, coupon?: string) {
   const restaurant = await publicRestaurant(slug);
   if (!restaurant) return { error: "Cardápio indisponível." } as const;
-  return quoteCart(restaurant.id, items);
+  const quote = await quoteCart(restaurant.id, items);
+  if (!quote.lines) return quote;
+  const redeemed = coupon?.trim() ? await quoteCoupon(restaurant.id, coupon, quote.subtotal) : null;
+  return { ...quote, coupon: redeemed && { code: redeemed.code, discountCents: redeemed.discountCents }, couponRejected: Boolean(coupon?.trim() && !redeemed) };
 }
 
 export async function submitCheckout(
@@ -30,12 +34,13 @@ export async function submitCheckout(
   const method = form.get("paymentMethod") ?? "pix";
   if ((method === "pix" && !sandboxPixConfigured()) ||
       (method === "card" && (!sandboxCardConfigured() || !seller.publicKey?.startsWith("TEST-")))) return { error: "Forma de pagamento de teste indisponível." };
-  const result = await createUnpaidOrder(restaurant.id, { key, items, expectedSubtotalCents, expectedTotalCents, guest, method }, seller.providerSellerId);
+  const result = await createUnpaidOrder(restaurant.id, { key, items, expectedSubtotalCents, expectedTotalCents, guest, method, coupon: form.get("coupon") || undefined }, seller.providerSellerId);
   if (!result.order) {
     const messages: Record<string, string> = {
       store_closed: "O restaurante está fechado.", service_unavailable: "O restaurante ainda está configurando o atendimento.",
       minimum_not_met: "O carrinho está abaixo do pedido mínimo.", delivery_unavailable: "A entrega está indisponível.",
       price_changed: "O preço mudou. Volte e confira o carrinho antes de tentar novamente.",
+      coupon_unavailable: "O cupom não está mais disponível. Confira o carrinho.",
       invalid_cart: "Um item ou quantidade do carrinho está indisponível.",
       idempotency_conflict: "O pedido desta tentativa já foi registrado. Recarregue para iniciar outro pedido.",
     };

@@ -20,3 +20,6 @@ A continuidade inclui catálogo administrável, checkout de visitante em sandbox
 - [Configurar restaurante](RESTAURANT-SETUP.md)
 - [Configurar Mercado Pago](MERCADO-PAGO.md)
 - [Configurar imagens](STORAGE.md)
+
+- [Planos, assinaturas e Smart Pricing](PRICING.md)
+- [Checkout e guias do restaurante](RESTAURANT-SETUP.md)

@@ -26,3 +26,20 @@ O servidor tenta renovar tokens próximos de expirar com bloqueio por vendedor e
 A comissão de teste é opcional e usa `application_fee` com a autorização do vendedor. Habilite `MP_ENABLE_TEST_SPLIT=true` apenas após confirmar elegibilidade com o Mercado Pago, informe os vendedores de teste em `MP_TEST_SPLIT_SELLER_IDS` e o percentual em pontos-base em `MP_TEST_COMMISSION_BPS`, como 250 para 2,50%. O pedido guarda o valor calculado. Uma aprovação com comissão divergente fica para revisão no painel financeiro. O teste do cálculo não confirma a elegibilidade, a divisão efetiva ou a liquidação do provedor.
 
 - [Split de pagamentos](https://www.mercadopago.com.br/developers/pt/docs/split-payments/landing)
+
+## Credenciais, diagnóstico e rotação
+
+Use a aplicação de teste existente do FoodFlow, com `MP_CLIENT_ID`, `MP_CLIENT_SECRET` e `MP_TEST_ACCESS_TOKEN` configurados no gerenciador do ambiente. O valor em `MP_TEST_PUBLIC_KEY` identifica a aplicação de teste, mas o checkout de cada restaurante usa a chave pública devolvida pelo próprio OAuth do vendedor. A chave pública da plataforma não serve como substituta. As variáveis de produção permanecem fora do fluxo de homologação.
+
+Qualquer token ou segredo compartilhado em chat deve ser revogado e substituído antes de uso. Revise a aplicação e as permissões no painel oficial. Depois de registrar o callback na aplicação de teste, configure `MP_REDIRECT_URI` com a URL realmente cadastrada. `npm run mp:verify` faz uma consulta de identidade de teste sem imprimir identificadores, tokens ou segredos. Esse comando não confirma OAuth, webhook, pagamento nem liquidação. Em **Mercado Pago**, no painel do restaurante, teste a identidade da conta conectada. Para desconectar, remova o vínculo local e revogue a autorização na origem quando necessário.
+
+Para trocar a chave usada para criptografar tokens OAuth, injete a chave antiga em `TOKEN_ENCRYPTION_PREVIOUS_KEY` e a nova em `TOKEN_ENCRYPTION_KEY`, ambas com 32 bytes em hexadecimal. A renovação reinscreve o envelope com a chave nova. Para cada conexão existente, também é possível executar **Atualizar criptografia da conexão** no painel. Confirme a leitura das conexões com a chave atual antes de remover a antiga. Conexões, desconexões, renovações, rotação e mudanças de estado do pagamento geram eventos sem copiar credenciais para a auditoria.
+
+## Mensalidades de homologação
+
+As assinaturas usam o recurso oficial **PreApproval**, em BRL e com um contrato pendente por vez. O proprietário confirma o preço exibido, o comprador de teste e abre a autorização hospedada no Mercado Pago. O servidor confirma o identificador, aplicação, vendedor, referência e recorrência por consulta autenticada. Se uma criação tiver resultado incerto, a mesma solicitação fica em revisão. Uma nova assinatura não é criada automaticamente. As mudanças verificadas alimentam o painel financeiro. A consulta periódica usa o mesmo cron de conciliação.
+
+O recurso exige `MP_ENABLE_TEST_SUBSCRIPTIONS=true`, `MP_TEST_BILLING_ACCESS_TOKEN` de teste da conta faturadora da plataforma, `MP_TEST_BILLING_COLLECTOR_ID` e `MP_TEST_BILLING_PAYER_EMAILS` com compradores permitidos de teste. Esse token não recebe pedidos dos restaurantes. Campos, autorização hospedada, status de cobrança, cancelamento e recuperação de solicitações ambíguas ainda precisam ser exercitados no provedor. Use somente credenciais rotacionadas e contas de teste. Se o provedor exigir credencial de produção para um fluxo, deixe-o desativado durante esta homologação.
+
+- [Checkout Bricks](https://www.mercadopago.com.br/developers/pt/docs/checkout-bricks/card-payment-brick/introduction)
+- [Assinaturas Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/subscriptions/overview)

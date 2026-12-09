@@ -7,7 +7,7 @@ import { submitCardToken } from "../../checkout/actions";
 
 type CardBrick = typeof import("@mercadopago/sdk-react").CardPayment;
 
-export function TestCard({ orderId, keyValue, total }: { orderId: string; keyValue: string; total: number }) {
+export function TestCard({ orderId, keyValue, total, maxInstallments }: { orderId: string; keyValue: string; total: number; maxInstallments: number }) {
   const router = useRouter();
   const [widget, setWidget] = useState<CardBrick | null>(null);
   const [message, setMessage] = useState("");
@@ -27,7 +27,7 @@ export function TestCard({ orderId, keyValue, total }: { orderId: string; keyVal
   return <>
     <p>Use exclusivamente cartões e documentos de teste fornecidos pelo Mercado Pago.</p>
     {message && <p role="status">{message}</p>}
-    {Brick && <Brick initialization={{ amount: total / 100 }}
+    {Brick && <Brick initialization={{ amount: total / 100 }} customization={{ paymentMethods: { maxInstallments, types: { included: ["credit_card", "debit_card"] } } }}
       onError={() => setMessage("O formulário de cartão de teste encontrou um erro.")}
       onSubmit={async (form) => {
         try {

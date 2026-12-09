@@ -10,6 +10,7 @@ export default function Home() {
       <div className="actions">
         <Link className="button" href="/cadastro">Cadastrar restaurante <ArrowRight size={18} aria-hidden /></Link>
         <Link className="button secondary" href="/entrar">Acessar minha conta</Link>
+        <Link className="button secondary" href="/planos">Ver planos</Link>
       </div>
     </div>
     <div className="hero-side"><BookOpen size={36} aria-hidden /><h2>Cardápio digital</h2><p>Um link público para seus clientes consultarem produtos, fotos e preços.</p></div>

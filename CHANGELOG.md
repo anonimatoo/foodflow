@@ -29,3 +29,10 @@
 - Diagnóstico autenticado do Worker, cron financeiro e renovação de OAuth sandbox.
 - Comissão sandbox restrita a vendedores elegíveis, integração opcional ao Object Storage e teste local do webhook da Meta.
 - Base de atendimento em número de teste e lembrete manual dependente de autorização do comprador.
+
+## 0.4.0 — checkout e monetização de homologação
+
+- Identidade comercial e política de cancelamento no checkout, cupons por restaurante e limite de parcelas.
+- Planos iniciais, administração, períodos de avaliação, recomendação e assinaturas PreApproval restritas ao sandbox.
+- Diagnóstico Mercado Pago, rotação de chave, trilha financeira e expiração automática dos pagamentos de teste.
+- Limite diário do orçamento de mensagens.

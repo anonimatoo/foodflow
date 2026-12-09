@@ -3,13 +3,14 @@ import { and, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, OAuth } from "mercadopago";
 import { z } from "zod";
 import { db } from "../db";
-import { memberships, paymentIntegrations, paymentOAuthStates } from "../schema";
-import { decryptSellerTokens, encryptSellerTokens } from "./encryption";
+import { financialAudit, memberships, paymentIntegrations, paymentOAuthStates } from "../schema";
+import { decryptSellerTokenRing, encryptSellerTokens } from "./encryption";
 
 export const callbackPath = "/api/mercado-pago/callback";
 
 export function sandboxOAuthSettings() {
-  const { MP_ENVIRONMENT, MP_TEST_ACCESS_TOKEN, MP_CLIENT_ID, MP_CLIENT_SECRET, MP_REDIRECT_URI, TOKEN_ENCRYPTION_KEY, APP_URL } = process.env;
+  const { MP_ENVIRONMENT, MP_TEST_ACCESS_TOKEN, MP_CLIENT_ID, MP_CLIENT_SECRET, MP_REDIRECT_URI, TOKEN_ENCRYPTION_KEY, TOKEN_ENCRYPTION_PREVIOUS_KEY, APP_URL } = process.env;
+  if (TOKEN_ENCRYPTION_PREVIOUS_KEY && !/^[a-f0-9]{64}$/i.test(TOKEN_ENCRYPTION_PREVIOUS_KEY)) return;
   if (MP_ENVIRONMENT !== "sandbox" || !MP_TEST_ACCESS_TOKEN?.startsWith("TEST-") || !MP_CLIENT_ID ||
       !MP_CLIENT_SECRET || !MP_REDIRECT_URI || !APP_URL || !TOKEN_ENCRYPTION_KEY ||
       !/^[a-f0-9]{64}$/i.test(TOKEN_ENCRYPTION_KEY)) return;
@@ -26,12 +27,13 @@ export function sandboxOAuthSettings() {
     clientSecret: MP_CLIENT_SECRET,
     redirectUri: MP_REDIRECT_URI,
     encryptionKey: Buffer.from(TOKEN_ENCRYPTION_KEY, "hex"),
+    previousKey: TOKEN_ENCRYPTION_PREVIOUS_KEY ? Buffer.from(TOKEN_ENCRYPTION_PREVIOUS_KEY, "hex") : undefined,
   };
 }
 
 const hashState = (state: string) => createHash("sha256").update(state).digest("hex");
 
-export async function beginOAuth(tenantId: string, ownerId: string, settings: NonNullable<ReturnType<typeof sandboxOAuthSettings>>) {
+export async function beginOAuth(tenantId: string, ownerId: string, settings: Pick<NonNullable<ReturnType<typeof sandboxOAuthSettings>>, "client" | "clientId" | "redirectUri">) {
   const state = randomBytes(32).toString("hex");
   const row = {
     stateHash: hashState(state), ownerId, tenantId,
@@ -99,22 +101,24 @@ export async function saveSellerConnection(
     if (!state) return false;
     await tx.insert(paymentIntegrations).values({ ...values, tenantId, environment: "sandbox" })
       .onConflictDoUpdate({ target: [paymentIntegrations.tenantId, paymentIntegrations.environment], set: values });
+    await tx.insert(financialAudit).values({ tenantId, actorId: ownerId, action: "oauth.test_connected" });
     return true;
   });
 }
 
 export async function getSandboxConnection(tenantId: string) {
-  const [connection] = await db().select({ expiresAt: paymentIntegrations.expiresAt })
+  const [connection] = await db().select({ expiresAt: paymentIntegrations.expiresAt, sellerId: paymentIntegrations.providerSellerId, connectedAt: paymentIntegrations.connectedAt })
     .from(paymentIntegrations)
     .where(and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox")));
   return connection;
 }
 
-export async function removeSandboxConnection(tenantId: string) {
+export async function removeSandboxConnection(tenantId: string, actorId?: string) {
   await db().transaction(async (tx) => {
     await tx.delete(paymentOAuthStates).where(eq(paymentOAuthStates.tenantId, tenantId));
-    await tx.delete(paymentIntegrations).where(
-      and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox")));
+    const removed = await tx.delete(paymentIntegrations).where(
+      and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox"))).returning({ tenantId: paymentIntegrations.tenantId });
+    if (removed.length) await tx.insert(financialAudit).values({ tenantId, actorId, action: "oauth.test_disconnected" });
   });
 }
 
@@ -123,7 +127,7 @@ const refreshWindow = 10 * 60 * 1000;
 const retryDelay = 2 * 60 * 1000;
 
 type RefreshSettings = Pick<NonNullable<ReturnType<typeof sandboxOAuthSettings>>, "encryptionKey" | "clientId" | "clientSecret"> &
-  { client: Pick<OAuth, "refresh"> };
+  { client: Pick<OAuth, "refresh">; previousKey?: Buffer };
 
 export async function sandboxSellerConnection(tenantId: string, settings: RefreshSettings) {
   const scope = and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox"));
@@ -139,7 +143,7 @@ export async function sandboxSellerConnection(tenantId: string, settings: Refres
 
     await tx.update(paymentIntegrations).set({ refreshAttemptedAt: new Date(now) }).where(scope);
     try {
-      const decoded = tokenRefresh.parse(decryptSellerTokens(settings.encryptionKey, tenantId, connection.encryptedTokens));
+      const decoded = tokenRefresh.parse(decryptSellerTokenRing(settings.encryptionKey, settings.previousKey, tenantId, connection.encryptedTokens).data);
       const response = await settings.client.refresh({
         body: { client_id: settings.clientId, client_secret: settings.clientSecret, refresh_token: decoded.refreshToken },
       });
@@ -152,6 +156,7 @@ export async function sandboxSellerConnection(tenantId: string, settings: Refres
         publicKey: seller.data.public_key?.startsWith("TEST-") ? seller.data.public_key : connection.publicKey,
         expiresAt: new Date(Date.now() + seller.data.expires_in * 1000),
       }).where(scope).returning();
+      await tx.insert(financialAudit).values({ tenantId, action: "oauth.test_refreshed" });
       return updated;
     } catch {
       return usable();
@@ -171,4 +176,21 @@ export async function sandboxSellersDueForRefresh(limit: number) {
     .limit(limit);
   for (const row of rows) await sandboxSellerConnection(row.tenantId, settings);
   return rows.length;
+}
+
+export async function rotateSandboxEncryption(tenantId: string, actorId: string) {
+  const settings = sandboxOAuthSettings();
+  if (!settings?.previousKey) return false;
+  const scope = and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox"));
+  return db().transaction(async (tx) => {
+    const [seller] = await tx.select().from(paymentIntegrations).where(scope).for("update");
+    if (!seller) return false;
+    const result = decryptSellerTokenRing(settings.encryptionKey, settings.previousKey, tenantId, seller.encryptedTokens);
+    if (result.previous) {
+      const tokens = z.object({ accessToken: z.string().startsWith("TEST-"), refreshToken: z.string().min(1) }).parse(result.data);
+      await tx.update(paymentIntegrations).set({ encryptedTokens: encryptSellerTokens(settings.encryptionKey, tenantId, tokens) }).where(scope);
+      await tx.insert(financialAudit).values({ tenantId, actorId, action: "oauth.test_key_rotated" });
+    }
+    return true;
+  });
 }

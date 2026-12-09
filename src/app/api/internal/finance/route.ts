@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { reconcileSandboxBatch } from "@/lib/mercado-pago/payments";
+import { reconcileSandboxSubscriptions } from "@/lib/mercado-pago/subscriptions";
+import { expireSandboxOrders, reconcileSandboxBatch } from "@/lib/mercado-pago/payments";
+import { sendSandboxPaymentReminders } from "@/lib/whatsapp/meta";
 import { sandboxSellersDueForRefresh } from "@/lib/mercado-pago/oauth";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -11,8 +13,11 @@ export async function POST(request: Request) {
   if (!timingSafeEqual(digest(authorization), digest(`Bearer ${secret}`))) return new Response(null, { status: 401 });
   try {
     const examined = await sandboxSellersDueForRefresh(3);
+    const expired = await expireSandboxOrders();
     const result = await reconcileSandboxBatch(5);
-    return Response.json({ ...result, sellersExamined: examined }, { headers: { "Cache-Control": "no-store" } });
+    const subscriptions = await reconcileSandboxSubscriptions();
+    const reminders = await sendSandboxPaymentReminders();
+    return Response.json({ ...result, sellersExamined: examined, subscriptions, expired, reminders }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return new Response(null, { status: 503 });
   }

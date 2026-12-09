@@ -37,6 +37,17 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.getByRole("button", { name: "Conferir itens e preços" }).click();
   await expect(page.getByText("Subtotal")).toContainText("65,80");
 
+  await page.goto("/painel/bistro-verde/planos");
+  await page.getByLabel("Código do cupom").fill("VERDE10");
+  await page.getByLabel("Valor do desconto").fill("10,00");
+  await page.getByRole("button", { name: "Criar cupom" }).click();
+  await expect(page.getByText("VERDE10 · R$")).toBeVisible();
+  await page.goto("/checkout/bistro-verde");
+  await page.getByLabel("Cupom").fill("verde10");
+  await page.getByRole("button", { name: "Conferir itens e preços" }).click();
+  await expect(page.getByText("Cupom VERDE10")).toContainText("10,00");
+  await expect(page.getByText(/^Total\s*R\$\s*55,80$/)).toBeVisible();
+
   const other = await browser.newPage({ viewport: { width: 375, height: 812 } });
   await register(other, "bistro-azul", "Bistrô Azul");
   const denied = await other.goto("/painel/bistro-verde");

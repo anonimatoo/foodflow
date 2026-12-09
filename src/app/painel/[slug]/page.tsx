@@ -28,6 +28,7 @@ export default async function RestaurantPanel({ params, searchParams }: { params
         {mayUseKitchen(access.role) && <Link className="button secondary" href={`/painel/${slug}/cozinha`}>Painel da cozinha</Link>}
         {canEdit && <Link className="button secondary" href={`/painel/${slug}/previa`}>Prévia do catálogo</Link>}
         {access.role === "owner" && <Link className="button secondary" href={`/painel/${slug}/pagamentos`}>Pagamentos de teste</Link>}
+        {access.role === "owner" && <Link className="button secondary" href={`/painel/${slug}/planos`}>Planos e configurações</Link>}
         {canEdit && <Link className="button secondary" href={`/painel/${slug}/imagens`}>Galeria de imagens</Link>}
         <Link className="button secondary" href={`/cardapio/${slug}`}>Ver cardápio <ExternalLink size={16} aria-hidden /></Link>
       </div>

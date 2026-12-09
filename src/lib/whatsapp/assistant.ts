@@ -14,3 +14,9 @@ export function classifyMetaOutbound(kind: "inbound_reply" | "template" | "proac
   return kind === "inbound_reply" && Number.isFinite(age) && age >= 0 && age < 23 * 60 * 60 * 1000
     ? "service_window" : "potentially_paid";
 }
+
+export function reminderEligible(input: { createdAt: Date; expiresAt: Date; lastInboundAt: Date; consent: boolean; optedOut: boolean }, now = Date.now()) {
+  return input.consent && !input.optedOut && input.createdAt.getTime() <= now - 8 * 60_000 &&
+    input.expiresAt.getTime() > now + 2 * 60_000 &&
+    classifyMetaOutbound("inbound_reply", input.lastInboundAt.getTime(), now) === "service_window";
+}

@@ -33,7 +33,7 @@ export default async function Payments({ params }: { params: Promise<{ slug: str
   if (access?.role !== "owner") notFound();
   const list = await db().select({
     id: orders.id, number: orders.number, financialStatus: orders.financialStatus, operationalStatus: orders.operationalStatus,
-    checkout: orders.checkout, expiresAt: orders.expiresAt, total: orders.totalCents, providerId: orderPayments.providerPaymentId, method: orderPayments.method, commission: orderPayments.commissionCents,
+    checkout: orders.checkout, expiresAt: orders.expiresAt, total: orders.totalCents, providerId: orderPayments.providerPaymentId, method: orderPayments.method, commission: orderPayments.commissionCents, providerFee: orderPayments.providerFeeCents, providerNet: orderPayments.providerNetCents,
   }).from(orders).innerJoin(orderPayments, and(eq(orderPayments.orderId, orders.id), eq(orderPayments.tenantId, orders.tenantId)))
     .where(eq(orders.tenantId, access.tenant.id)).orderBy(desc(orders.number)).limit(50);
   return <section className="menu">
@@ -43,6 +43,9 @@ export default async function Payments({ params }: { params: Promise<{ slug: str
     <ul className="menu-grid">{list.map((item) => { const reminder = reminderLink(item); return <li key={item.id} className="panel">
       <h2>Pedido #{item.number}</h2>
       <p>{item.method === "pix" ? "Pix" : "Cartão"} · {labels[item.financialStatus]} · {formatPrice(item.total ?? 0)}</p>
+      {item.providerId && <p>Identificador Mercado Pago: {item.providerId}</p>}
+      {item.providerFee !== null && <p>Taxa informada pelo Mercado Pago: {formatPrice(item.providerFee)}</p>}
+      {item.providerNet !== null && <p>Valor líquido informado pelo Mercado Pago: {formatPrice(item.providerNet)}</p>}
       {item.commission > 0 && <p>Comissão prevista no sandbox: {formatPrice(item.commission)}</p>}
       {item.financialStatus === "approved" && item.operationalStatus === "awaiting_payment" && <p>Pagamento requer revisão. O pedido não foi liberado à cozinha.</p>}
       {reminder && <a className="button secondary" href={reminder} target="_blank" rel="noreferrer">Abrir lembrete autorizado no WhatsApp</a>}

@@ -19,3 +19,12 @@ export function decryptSellerTokens(key: Buffer, tenantId: string, value: string
   const decrypted = Buffer.concat([cipher.update(Buffer.from(payload, "base64url")), cipher.final()]);
   return JSON.parse(decrypted.toString("utf8"));
 }
+
+export function decryptSellerTokenRing(key: Buffer, previousKey: Buffer | undefined, tenantId: string, ciphertext: string) {
+  try {
+    return { data: decryptSellerTokens(key, tenantId, ciphertext), previous: false as const };
+  } catch {
+    if (!previousKey) throw new Error("Credencial criptografada indisponível.");
+    return { data: decryptSellerTokens(previousKey, tenantId, ciphertext), previous: true as const };
+  }
+}

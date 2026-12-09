@@ -15,3 +15,7 @@ O módulo OAuth processa somente o sandbox e vincula o vendedor ao estabelecimen
 O catálogo pode ter opções com preço calculado no servidor. O checkout recota os itens em transação e mantém o pedido separado do pagamento. A camada Mercado Pago registra a evidência de sandbox e faz o KDS avançar somente após verificar valor, vendedor, método e prazo. O cliente acompanha pelo site e a cozinha atualiza os dados periodicamente sem consultar o provedor a cada atualização.
 
 Consulte [Armazenamento](STORAGE.md) para a integração de mídia e [Mercado Pago](MERCADO-PAGO.md) para o fluxo financeiro.
+
+O checkout continua próprio. O cartão usa o Card Payment Brick oficial para tokenização e o backend cria o pagamento com a credencial OAuth do vendedor. O Pix usa a API de pagamentos com valor calculado no servidor. A adoção de um Payment Brick unificado depende de homologar as interações entre métodos, OAuth, split e limites de parcelamento no ambiente existente. Os webhooks e a conciliação aplicam a mesma evidência financeira antes de liberar o pedido.
+
+As cobranças de assinatura são separadas dos pagamentos do cardápio. A assinatura usa a autorização hospedada PreApproval da plataforma em sandbox, e os pedidos dos restaurantes continuam vinculados a seus próprios vendedores. A confirmação do provedor exige correspondência de referência, conta recebedora e preço. A estimativa exibida pelo Smart Pricing não grava alterações no contrato.

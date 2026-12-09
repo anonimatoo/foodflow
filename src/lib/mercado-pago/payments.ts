@@ -1,10 +1,10 @@
 import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
-import { MercadoPagoConfig, Payment, PaymentRefund } from "mercadopago";
+import { MercadoPagoConfig, Payment, PaymentRefund, User } from "mercadopago";
 import { z } from "zod";
 import { db } from "../db";
-import { orderItems, orderPayments, orders, paymentIntegrations, products } from "../schema";
-import { sandboxCommissionCents } from "./split";
-import { decryptSellerTokens } from "./encryption";
+import { financialAudit, orderItems, orderPayments, orders, paymentIntegrations, products } from "../schema";
+import { sandboxSplitEligible } from "./split";
+import { decryptSellerTokenRing } from "./encryption";
 import { sandboxOAuthSettings, sandboxSellerConnection } from "./oauth";
 
 const tokenInput = z.object({ accessToken: z.string().startsWith("TEST-") });
@@ -33,7 +33,7 @@ export async function sellerConnection(tenantId: string) {
 function sellerClient(tenantId: string, encryptedTokens: string) {
   const settings = sandboxOAuthSettings();
   if (!settings) throw new Error("Sandbox indisponível.");
-  const { accessToken } = tokenInput.parse(decryptSellerTokens(settings.encryptionKey, tenantId, encryptedTokens));
+  const { accessToken } = tokenInput.parse(decryptSellerTokenRing(settings.encryptionKey, settings.previousKey, tenantId, encryptedTokens).data);
   return new MercadoPagoConfig({ accessToken, options: { timeout: 8000 } });
 }
 
@@ -65,6 +65,7 @@ const paymentResult = z.object({
   date_last_updated: z.iso.datetime({ offset: true }),
   date_approved: z.iso.datetime({ offset: true }).nullish(),
   status: z.enum(["approved", "pending", "in_process", "rejected", "cancelled", "refunded", "charged_back"]),
+  transaction_details: z.object({ net_received_amount: z.number().finite().nonnegative().nullish() }).nullish(),
   application_fee: z.number().finite().nonnegative().nullish(),
   fee_details: z.array(z.object({ type: z.string().optional(), amount: z.number().finite().nonnegative().optional() })).optional(),
   point_of_interaction: z.object({ transaction_data: z.object({ qr_code: z.string().max(4096).optional() }).optional() }).optional(),
@@ -98,6 +99,8 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     const awaitingFee = evidence.status === "approved" && (charge.commissionCents > 0 || reportedFee !== undefined)
       && toCents(reportedFee ?? 0) !== charge.commissionCents;
 
+    const providerFee = evidence.fee_details?.find((fee) => fee.type === "mercadopago_fee")?.amount;
+    const providerNet = evidence.transaction_details?.net_received_amount;
     const updatedAt = new Date(evidence.date_last_updated);
     const accepted = evidence.status === "approved" && Boolean(evidence.date_approved);
     if (evidence.status === "approved" && !accepted) return false;
@@ -106,7 +109,7 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     const map = { pending: "awaiting_payment", in_process: "processing", approved: "approved", rejected: "refused",
       cancelled: "cancelled", refunded: "refunded", charged_back: "disputed" } as const;
     const status = map[evidence.status];
-    const final = ["approved", "refunded", "disputed", "cancelled"].includes(order.financialStatus);
+    const final = ["approved", "refunded", "disputed", "cancelled", "expired"].includes(order.financialStatus);
     if (final && (status === "awaiting_payment" || status === "processing" || status === "refused")) return true;
     if ((order.financialStatus === "refunded" || order.financialStatus === "disputed") && status === "approved") return true;
 
@@ -130,12 +133,21 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     }
     await tx.update(orderPayments).set({
       providerPaymentId: id, providerUpdatedAt: updatedAt,
+      confirmedAt: charge.confirmedAt ?? (accepted ? new Date(evidence.date_approved!) : null),
+      providerFeeCents: providerFee == null ? charge.providerFeeCents : toCents(providerFee),
+      providerNetCents: providerNet == null ? charge.providerNetCents : toCents(providerNet),
       pixCode: evidence.point_of_interaction?.transaction_data?.qr_code ?? charge.pixCode,
     }).where(eq(orderPayments.orderId, order.id));
     await tx.update(orders).set({
       financialStatus: status,
       operationalStatus: release ? "confirmed" : order.operationalStatus,
     }).where(eq(orders.id, order.id));
+    if (order.financialStatus !== status || awaitingFee) {
+      await tx.insert(financialAudit).values({
+        tenantId: order.tenantId, reference: order.id,
+        action: awaitingFee ? "payment.commission_review" : `payment.${status}`,
+      });
+    }
     return true;
   });
 }
@@ -145,7 +157,7 @@ export async function openPix(order: Order, charge: Charge, seller: typeof payme
       order.tenantId !== seller.tenantId || Date.now() >= order.expiresAt.getTime()) return false;
   if (charge.providerPaymentId) return true;
   // An existing charge keeps its rate. A change in sandbox eligibility prevents new provider calls.
-  if (charge.commissionCents && sandboxCommissionCents(charge.sellerId, order.totalCents) === 0) return false;
+  if (charge.commissionCents && !sandboxSplitEligible(charge.sellerId)) return false;
   const notification = new URL("/api/mercado-pago/webhook", process.env.APP_URL);
   notification.searchParams.set("order", order.id);
   const payment = await new Payment(sellerClient(order.tenantId, seller.encryptedTokens)).create({
@@ -181,9 +193,9 @@ export async function openCardPayment(order: Order, charge: Charge, seller: type
   if (charge.providerPaymentId) return true;
 
   const card = cardTokenInput.safeParse(input);
-  if (!card.success) return false;
+  if (!card.success || card.data.installments > (order.checkout.maxInstallments ?? 12)) return false;
   // An existing charge keeps its rate. A change in sandbox eligibility prevents new provider calls.
-  if (charge.commissionCents && sandboxCommissionCents(charge.sellerId, order.totalCents) === 0) return false;
+  if (charge.commissionCents && !sandboxSplitEligible(charge.sellerId)) return false;
   const notification = new URL("/api/mercado-pago/webhook", process.env.APP_URL);
   notification.searchParams.set("order", order.id);
   const payment = await new Payment(sellerClient(order.tenantId, seller.encryptedTokens)).create({
@@ -230,7 +242,7 @@ export async function reconcileSandboxBatch(limit = 10) {
       .innerJoin(orders, and(eq(orderPayments.orderId, orders.id), eq(orderPayments.tenantId, orders.tenantId)))
       .where(and(
         isNotNull(orderPayments.providerPaymentId), lte(orderPayments.reconcileAfter, new Date()),
-        inArray(orders.financialStatus, ["awaiting_payment", "processing", "approved", "partially_refunded"]),
+        inArray(orders.financialStatus, ["awaiting_payment", "processing", "approved", "partially_refunded", "expired"]),
         gt(orders.createdAt, sql`now() - interval '7 days'`),
       ))
       .orderBy(orderPayments.reconcileAfter, orderPayments.orderId)
@@ -249,4 +261,30 @@ export async function reconcileSandboxBatch(limit = 10) {
     } catch { /* The claim has a bounded retry window. */ }
   }
   return { checked: candidates.length, updated };
+}
+
+export async function checkSandboxSeller(tenantId: string) {
+  const settings = sandboxOAuthSettings();
+  if (!settings) return "unconfigured";
+  const seller = await sandboxSellerConnection(tenantId, settings);
+  if (!seller) return "disconnected";
+  try {
+    const account = await new User(sellerClient(tenantId, seller.encryptedTokens)).get();
+    return String(account.id) === seller.providerSellerId ? "verified" : "mismatch";
+  } catch { return "unavailable"; }
+}
+
+export async function expireSandboxOrders(limit = 30) {
+  if (!sandboxPaymentsConfigured()) return 0;
+  return db().transaction(async (tx) => {
+    const due = await tx.select({ id: orders.id, tenantId: orders.tenantId })
+      .from(orders).innerJoin(orderPayments, eq(orderPayments.orderId, orders.id))
+      .where(and(lte(orders.expiresAt, new Date()), inArray(orders.financialStatus, ["awaiting_payment", "processing"])))
+      .orderBy(orders.expiresAt, orders.id).limit(limit).for("update", { of: orders, skipLocked: true });
+    for (const order of due) {
+      await tx.update(orders).set({ financialStatus: "expired" }).where(eq(orders.id, order.id));
+      await tx.insert(financialAudit).values({ tenantId: order.tenantId, action: "payment.expired", reference: order.id });
+    }
+    return due.length;
+  });
 }
