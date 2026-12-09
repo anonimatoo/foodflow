@@ -30,3 +30,9 @@ A tentativa inicial do Codex na porta 5432 dos dois hosts fornecidos foi recusad
 - [Object Storage](https://neon.com/docs/storage/overview)
 - [Realtime](https://neon.com/docs/realtime/overview)
 - [Data API](https://neon.com/docs/data-api/overview)
+
+## Conectividade quando o Codex não alcançar a porta 5432
+
+O workflow possui um diagnóstico remoto somente de conexão. No GitHub, configure o ambiente protegido `homologacao` com `DATABASE_URL`, `DATABASE_MIGRATION_URL` e, quando aplicável, `NEON_API_KEY`. Use `NEON_HOMOLOGATION_HOST` independente, conferido no painel. A variável de repositório `FOODFLOW_VERIFY_NEON=true` habilita o job para PRs do mesmo repositório destinados a `homologacao`. O job não executa migrações. Só habilite após confirmar o escopo dos segredos e os controles do ambiente. No runtime Vercel, basta a conexão pooled de aplicativo e o host direto de referência para o bloqueio de destino.
+
+A biblioteca HTTP oficial do Neon pode atender consultas avulsas sem conexão TCP do executor. O fluxo atual exige transações interativas e locks; por isso a Vercel usa o driver Node com channel binding e o diagnóstico remoto mantém TLS. A compatibilidade local não confirma conectividade efetiva com o projeto Neon.

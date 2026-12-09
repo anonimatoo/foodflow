@@ -1,4 +1,5 @@
 import { bestSellingProductIds, listCategories, presentProducts } from "@/lib/catalog";
+import { publishedAppOrigin } from "@/lib/app-origin";
 import { MenuShare } from "../../menu-share";
 import { StoreService } from "../../store-service";
 import { notFound } from "next/navigation";
@@ -16,7 +17,7 @@ export default async function PublicMenu({ params }: { params: Promise<{ slug: s
   return <section className="menu">
     <RestaurantBrand name={tenant.tradeName} settings={settings} menu />
     <StoreService settings={settings} />
-    <MenuShare slug={slug} />
+    <MenuShare slug={slug} origin={publishedAppOrigin()} />
     {products.length
       ? <MenuCart slug={slug} products={presentProducts(products)} categories={categories} bestSellers={bestSellers} />
       : <p>O restaurante ainda não publicou produtos.</p>}

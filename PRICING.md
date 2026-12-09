@@ -16,3 +16,7 @@ Em sandbox, o administrador pode testar uma comissão fixa, percentual, zero ou 
 O período experimental pode ser iniciado pelo proprietário quando o plano o oferece. Ele não se converte automaticamente em uma cobrança. Para assinatura recorrente de teste, selecione o plano, confirme os valores e autorize no Mercado Pago. Uma troca de plano com assinatura ativa requer cancelamento confirmado e nova autorização. Cupons de cardápio são separados de mensalidades. Cupons comerciais de assinatura e ajuste automático de faturas continuam pendentes.
 
 - [Configuração Mercado Pago](MERCADO-PAGO.md)
+
+O preço anual é opcional e deve ser definido pelo administrador. Se for oferecido, o checkout da assinatura registra a periodicidade de 12 meses e o valor mostrado ao cliente. Os quatro planos mantêm os valores mensais iniciais. A calculadora pública compara o custo total no volume informado, incluindo taxas por pedido. O proprietário pode registrar a estimativa atual para comparação posterior. A previsão nunca altera uma assinatura.
+
+O painel do superadministrador mostra receitas de assinatura registradas, MRR estimada, comissões previstas, custos operacionais lançados e saldo estimado. A exportação CSV tem acesso restrito ao operador e trabalha em BRL. Custos lançados são registros internos e não iniciam contratação ou pagamento. A receita reconhecida e a liquidação devem ser verificadas no provedor.

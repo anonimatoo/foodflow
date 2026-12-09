@@ -6,6 +6,7 @@ import { loadPaymentOrder, openPix, reconcilePayment, sandboxCardConfigured, san
 
 import { quoteCoupon } from "@/lib/coupons";
 import { quoteCart } from "@/lib/checkout";
+import { cartRecoveryKey, createCartRecovery, restoreCartRecovery } from "@/lib/cart-recovery";
 import { publicRestaurant } from "@/lib/menu";
 
 export async function reviewCart(slug: string, items: unknown, coupon?: string) {
@@ -84,4 +85,18 @@ export async function submitCardToken(orderId: string, raw: unknown): Promise<{ 
     return { error: "Não foi possível confirmar agora. Consulte o pedido antes de tentar novamente." };
   }
   return {};
+}
+
+export async function encodeRecoveryCart(slug: string, items: unknown) {
+  const key = cartRecoveryKey();
+  if (!key || !await publicRestaurant(slug)) return { error: "A recuperação de carrinho está indisponível." };
+  const token = createCartRecovery(slug, items, key);
+  return token ? { token } : { error: "Não foi possível salvar este carrinho. Revise os itens ou reduza o tamanho do carrinho." };
+}
+
+export async function decodeRecoveryCart(slug: string, token: unknown) {
+  const key = cartRecoveryKey();
+  if (typeof token !== "string" || !key) return { error: "O link de recuperação é inválido ou expirou." };
+  const items = restoreCartRecovery(slug, token, key);
+  return items ? { items } : { error: "O link de recuperação é inválido ou expirou." };
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq } from "drizzle-orm";
+import { appOrigin } from "@/lib/app-origin";
 import { restaurantAccess } from "@/lib/access";
 import { db } from "@/lib/db";
 import { formatPrice } from "@/lib/money";
@@ -15,12 +16,13 @@ const labels = {
 };
 
 function reminderLink(order: { id: string; checkout: typeof orders.$inferSelect.checkout; expiresAt: Date; financialStatus: string }) {
+  const origin = appOrigin();
   if (!order.checkout?.whatsappReminder || order.expiresAt <= new Date() ||
-      !["awaiting_payment", "processing"].includes(order.financialStatus) || !process.env.APP_URL) return;
+      !["awaiting_payment", "processing"].includes(order.financialStatus) || !origin) return;
   const phone = order.checkout.phone.length <= 11 ? `55${order.checkout.phone}` : order.checkout.phone;
   if (!/^[1-9][0-9]{9,14}$/.test(phone)) return;
   try {
-    const tracking = new URL(`/pedido/${order.id}`, process.env.APP_URL);
+    const tracking = new URL(`/pedido/${order.id}`, origin);
     if (tracking.protocol !== "https:") return;
     const text = `Olá! Seu pagamento de teste ainda está pendente. Consulte os detalhes pelo link: ${tracking.href}`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;

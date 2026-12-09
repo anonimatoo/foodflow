@@ -28,3 +28,27 @@ jobs:
       - run: npm run build:worker
       - run: npm run test:worker
       - run: npm audit
+
+  neon-homologacao:
+    if: >-
+      vars.FOODFLOW_VERIFY_NEON == 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'homologacao'
+    runs-on: ubuntu-latest
+    environment: homologacao
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run db:connect
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          NEON_HOMOLOGATION_HOST: ${{ vars.NEON_HOMOLOGATION_HOST }}

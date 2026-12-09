@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import type { selectedOptions } from "@/lib/product-options";
 import type { z } from "zod";
 import { formatPrice } from "@/lib/money";
+import { RecoverCart } from "./recover";
 import { useCart } from "../../cart";
 import { reviewCart, submitCheckout } from "../actions";
 
@@ -16,10 +17,12 @@ type Props = {
   minimum: number;
   preparationMinutes: number | null;
   requestId: string;
+  recovery?: boolean;
+  origin?: string;
 };
 
 export function Review(props: Props) {
-  const { items, change, setNotes } = useCart(props.slug);
+  const { items, change, setNotes, replaceItems } = useCart(props.slug);
   const itemKey = JSON.stringify(items);
   return <>
     {items.length > 0 && <div className="form">{items.map((item, index) => <div key={item.productId}>
@@ -32,6 +35,7 @@ export function Review(props: Props) {
       }} /></label>
     </div>)}</div>}
     <Quote key={itemKey} {...props} items={items} />
+    {props.recovery && <RecoverCart slug={props.slug} origin={props.origin} items={items} replaceItems={replaceItems} />}
   </>;
 }
 
@@ -76,7 +80,7 @@ function Quote(props: Props & { items: { productId: string; quantity: number; no
       {applied && <p className="quote-total">Cupom {applied.code}<strong>−{formatPrice(couponDiscount)}</strong></p>}
       {"couponRejected" in quote && quote.couponRejected && <p>O cupom informado não foi aplicado.</p>}
       <p className="quote-total">Entrega <strong>{formatPrice(fee)}</strong></p>
-      <p className="quote-total">Total <strong>{formatPrice(quote.subtotal + fee - couponDiscount)}</strong></p>
+      <p className="quote-total"><span>Total</span><output aria-label="Total do pedido"><strong>{formatPrice(quote.subtotal + fee - couponDiscount)}</strong></output></p>
       {preparationMinutes && <p>Preparo estimado: {preparationMinutes} min</p>}
       {quote.subtotal < minimum && <p>Pedido mínimo de {formatPrice(minimum)}.</p>}
       {enabled && quote.subtotal >= minimum && <GuestForm

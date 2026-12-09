@@ -36,3 +36,11 @@
 - Planos iniciais, administração, períodos de avaliação, recomendação e assinaturas PreApproval restritas ao sandbox.
 - Diagnóstico Mercado Pago, rotação de chave, trilha financeira e expiração automática dos pagamentos de teste.
 - Limite diário do orçamento de mensagens.
+
+## 0.5.0 — retomada da homologação na Vercel
+
+- Configuração Next.js para Vercel, runtime com Neon pooled isolado e diagnóstico HTTPS.
+- Origem única configurável para cardápio, callback OAuth e webhook.
+- Teste do total do checkout usa rótulo acessível do valor.
+- Preço anual opcional, calculadora, histórico de estimativas e demonstrativo do superadministrador com exportação CSV.
+- Recuperação voluntária de carrinho por link autenticado de 24 horas, sem disparo pelo WhatsApp.

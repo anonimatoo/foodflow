@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, Payment, PaymentRefund, User } from "mercadopago";
 import { z } from "zod";
+import { mercadoPagoEndpoints } from "../app-origin";
 import { db } from "../db";
 import { financialAudit, orderItems, orderPayments, orders, paymentIntegrations, products } from "../schema";
 import { sandboxSplitEligible } from "./split";
@@ -12,7 +13,7 @@ type Order = typeof orders.$inferSelect;
 type Charge = typeof orderPayments.$inferSelect;
 
 export function sandboxPaymentsConfigured() {
-  return Boolean(process.env.MP_WEBHOOK_SECRET) && Boolean(sandboxOAuthSettings()) &&
+  return /^[a-f0-9]{64}$/i.test(process.env.MP_WEBHOOK_SECRET ?? "") && Boolean(sandboxOAuthSettings()) &&
     (process.env.MP_ENABLE_TEST_PIX === "true" || process.env.MP_ENABLE_TEST_CARD === "true");
 }
 
@@ -158,7 +159,9 @@ export async function openPix(order: Order, charge: Charge, seller: typeof payme
   if (charge.providerPaymentId) return true;
   // An existing charge keeps its rate. A change in sandbox eligibility prevents new provider calls.
   if (charge.commissionCents && !sandboxSplitEligible(charge.sellerId)) return false;
-  const notification = new URL("/api/mercado-pago/webhook", process.env.APP_URL);
+  const endpoints = mercadoPagoEndpoints();
+  if (!endpoints) return false;
+  const notification = new URL(endpoints.webhook);
   notification.searchParams.set("order", order.id);
   const payment = await new Payment(sellerClient(order.tenantId, seller.encryptedTokens)).create({
     body: {
@@ -196,7 +199,9 @@ export async function openCardPayment(order: Order, charge: Charge, seller: type
   if (!card.success || card.data.installments > (order.checkout.maxInstallments ?? 12)) return false;
   // An existing charge keeps its rate. A change in sandbox eligibility prevents new provider calls.
   if (charge.commissionCents && !sandboxSplitEligible(charge.sellerId)) return false;
-  const notification = new URL("/api/mercado-pago/webhook", process.env.APP_URL);
+  const endpoints = mercadoPagoEndpoints();
+  if (!endpoints) return false;
+  const notification = new URL(endpoints.webhook);
   notification.searchParams.set("order", order.id);
   const payment = await new Payment(sellerClient(order.tenantId, seller.encryptedTokens)).create({
     body: {

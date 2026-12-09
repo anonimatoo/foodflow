@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { Link2, QrCode } from "lucide-react";
 
-export function MenuShare({ slug }: { slug: string }) {
+export function MenuShare({ slug, origin }: { slug: string; origin?: string }) {
   const [qrCode, setQrCode] = useState("");
   const [status, setStatus] = useState("");
-  const publicLink = () => new URL(`/cardapio/${slug}`, window.location.origin).href;
+  const publicLink = () => new URL(`/cardapio/${slug}`, origin ?? window.location.origin).href;
   return <div className="menu-share">
     <div className="actions">
       <button className="button secondary" type="button" onClick={async () => {

@@ -6,6 +6,8 @@ export async function POST(request: Request) {
   const secret = process.env.MP_WEBHOOK_SECRET;
   if (!secret || !sandboxPaymentsConfigured()) return new Response(null, { status: 404 });
   const url = new URL(request.url);
+  const topics = [...url.searchParams.getAll("type"), ...url.searchParams.getAll("topic")];
+  if (topics.some((topic) => topic !== "payment")) return new Response(null, { status: 204 });
   const orderId = url.searchParams.get("order");
   const paymentIds = url.searchParams.getAll("data.id");
   const paymentId = paymentIds[0];

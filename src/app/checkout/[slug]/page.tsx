@@ -1,3 +1,5 @@
+import { publishedAppOrigin } from "@/lib/app-origin";
+import { cartRecoveryKey } from "@/lib/cart-recovery";
 import { randomUUID } from "node:crypto";
 import { sandboxCardConfigured, sandboxPixConfigured, sellerConnection } from "@/lib/mercado-pago/payments";
 import { notFound } from "next/navigation";
@@ -19,7 +21,7 @@ export default async function Checkout({ params }: { params: Promise<{ slug: str
       <img className="restaurant-banner" src={settings.bannerUrl} alt="" referrerPolicy="no-referrer" />
     )}
     <h1>Revisar carrinho</h1>
-    <Review slug={restaurant.slug} pix={Boolean(seller && settings?.preparationMinutes && sandboxPixConfigured())}
+    <Review slug={restaurant.slug} recovery={Boolean(cartRecoveryKey())} origin={publishedAppOrigin()} pix={Boolean(seller && settings?.preparationMinutes && sandboxPixConfigured())}
       card={Boolean(seller?.publicKey && settings?.preparationMinutes && sandboxCardConfigured())}
       deliveryFee={settings?.deliveryFeeCents ?? null} minimum={settings?.minimumCents ?? 0}
       preparationMinutes={settings?.preparationMinutes ?? null} requestId={randomUUID()}

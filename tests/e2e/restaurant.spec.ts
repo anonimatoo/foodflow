@@ -46,10 +46,23 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.getByLabel("Cupom").fill("verde10");
   await page.getByRole("button", { name: "Conferir itens e preços" }).click();
   await expect(page.getByText("Cupom VERDE10")).toContainText("10,00");
-  await expect(page.getByText(/^Total\s*R\$\s*55,80$/)).toBeVisible();
+  await expect(page.getByLabel("Total do pedido", { exact: true })).toHaveText(/55,80/);
+
+  await page.getByText("Guardar ou recuperar carrinho", { exact: true }).click();
+  await page.getByRole("button", { name: "Gerar link do carrinho" }).click();
+  const savedLink = page.getByLabel("Link de recuperação");
+  await expect(savedLink).toBeVisible();
+  const restored = await browser.newPage();
+  await restored.goto(await savedLink.inputValue());
+  await restored.getByText("Guardar ou recuperar carrinho", { exact: true }).click();
+  await restored.getByRole("button", { name: "Recuperar carrinho pelo link" }).click();
+  await restored.getByRole("button", { name: "Conferir itens e preços" }).click();
+  await expect(restored.getByLabel("Total do pedido", { exact: true })).toHaveText(/65,80/);
+  await restored.close();
 
   const other = await browser.newPage({ viewport: { width: 375, height: 812 } });
   await register(other, "bistro-azul", "Bistrô Azul");
+  expect((await other.request.get(new URL("/admin/relatorio.csv", other.url()).href)).status()).toBe(404);
   const denied = await other.goto("/painel/bistro-verde");
   expect(denied?.status()).toBe(404);
   await other.goto("/cardapio/bistro-verde");
@@ -111,4 +124,10 @@ test("gerencia catálogo, revisa CSV, personaliza produto e abre o QR público",
   await page.getByRole("button", { name: "Conferir itens e preços" }).click();
   await expect(page.getByText("Tamanho: Grande")).toBeVisible();
   await expect(page.getByText("Subtotal")).toContainText("38,90");
+});
+
+test("compara planos no navegador sem contratar", async ({ page }) => {
+  await page.goto("/planos");
+  await page.getByLabel("Pedidos pagos por mês").fill("1000");
+  await expect(page.getByText("Plano mensal estimado mais econômico:")).toContainText("Unlimited");
 });

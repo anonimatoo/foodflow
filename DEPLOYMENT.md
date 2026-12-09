@@ -2,6 +2,8 @@
 
 O GitHub usa `main` para código de produção, `homologacao` para validação e branches `feature/*` para desenvolvimento. O CI roda sem publicar serviços.
 
+A Vercel é a hospedagem inicial. Consulte [Homologação na Vercel](VERCEL.md) para plano, endereço, Preview e Mercado Pago. O adapter Cloudflare abaixo permanece como opção já exercitada em ambiente local.
+
 ## Preflight de custo zero
 
 A documentação consultada apresenta Neon Free com até 100 projetos, até 10 branches por projeto, 100 CU-horas por mês por projeto e 5 GB de transferência pública conforme as condições da oferta. O Hyperdrive no Workers Free publica 100 mil consultas diárias. Consulte os limites de armazenamento do Neon, as regras de recuperação, CPU e tamanho comprimido do Worker antes de disponibilizar a aplicação. O GitHub Actions em runners padrão para repositórios públicos tem uso gratuito. Verifique métricas reais e possíveis mudanças de franquia. Nenhum plano foi contratado.

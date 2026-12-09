@@ -49,3 +49,17 @@ export function requireHomologationUrls(directRaw: string | undefined, pooledRaw
       direct.pathname !== pooled.pathname) throw new Error("As URLs não correspondem ao endpoint e banco da branch homologacao.");
   return { direct: direct.href, pooled: pooled.href };
 }
+
+export function vercelHomologationDatabaseUrl(raw: string | undefined, expectedHost: string | undefined) {
+  const pooled = new URL(databaseUrl(raw));
+  const expected = expectedHost?.toLowerCase();
+  if (!expected || !/^ep-[a-z0-9.-]+\.neon\.tech$/.test(expected) ||
+      neonEndpointId(expected) === neonProductionEndpointId || expected.split(".")[0].endsWith("-pooler")) {
+    throw new Error("Configure o host direto da branch Neon homologacao.");
+  }
+  const [endpoint, ...domain] = expected.split(".");
+  if (pooled.hostname !== [`${endpoint}-pooler`, ...domain].join(".")) {
+    throw new Error("A URL da aplicação deve usar o pooler da branch homologacao.");
+  }
+  return pooled.href;
+}

@@ -279,10 +279,12 @@ export const billingPlans = pgTable("billing_plans", {
   key: text().primaryKey(),
   name: text().notNull(),
   monthlyCents: integer().notNull(),
+  annualCents: integer(),
   orderFeeCents: integer().notNull(),
   trialDays: integer().notNull().default(0),
   active: boolean().notNull().default(true),
 }, (table) => [
+  check("billing_plan_annual_valid", sql`${table.annualCents} > 0`),
   check("billing_plan_amounts_valid", sql`${table.monthlyCents} >= 0 and ${table.orderFeeCents} >= 0 and ${table.trialDays} between 0 and 365`),
 ]);
 
@@ -292,6 +294,8 @@ export const billingAccounts = pgTable("billing_accounts", {
   state: text().$type<"trial" | "pending" | "active" | "past_due" | "cancelled">().notNull(),
   trialUntil: timestamp({ withTimezone: true }),
   monthlySnapshotCents: integer(),
+  recurringSnapshotCents: integer(),
+  cycleMonths: integer().$type<1 | 12>().notNull().default(1),
   orderFeeSnapshotCents: integer(),
   providerReference: uuid().unique(),
   providerSubscriptionId: text().unique(),
@@ -305,6 +309,7 @@ export const billingAccounts = pgTable("billing_accounts", {
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("billing_accounts_reconcile_idx").on(table.reconcileAfter, table.tenantId),
+  check("billing_account_cycle_valid", sql`${table.cycleMonths} in (1, 12) and (${table.recurringSnapshotCents} is null or ${table.recurringSnapshotCents} > 0)`),
   check("billing_account_state_valid", sql`${table.state} in ('trial', 'pending', 'active', 'past_due', 'cancelled')`),
   check("billing_account_override_valid", sql`(${table.overrideKind} is null and ${table.overrideAmount} is null) or
     (${table.overrideKind} is not null and ${table.overrideAmount} is not null and ${table.overrideAmount} >= 0 and
@@ -327,3 +332,25 @@ export const metaConversations = pgTable("meta_conversations", {
   lastInboundAt: timestamp({ withTimezone: true }).notNull(),
   optedOut: boolean().notNull().default(false),
 }, (table) => [primaryKey({ columns: [table.tenantId, table.peerHash] })]);
+
+export const pricingRecommendations = pgTable("pricing_recommendations", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id),
+  actorId: uuid().notNull().references(() => users.id),
+  projectedOrderCount: integer().notNull(),
+  planKey: text().notNull().references(() => billingPlans.key),
+  planName: text().notNull(),
+  projectedMonthlyCents: bigint({ mode: "number" }).notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("pricing_history_tenant_time").on(table.tenantId, table.createdAt)]);
+
+export const platformOperatingCosts = pgTable("platform_operating_costs", {
+  id: uuid().primaryKey().defaultRandom(),
+  actorId: uuid().notNull().references(() => users.id),
+  description: text().notNull(),
+  amountCents: integer().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("platform_operating_cost_positive", sql`${table.amountCents} > 0`),
+  index("platform_operating_cost_created").on(table.createdAt),
+]);

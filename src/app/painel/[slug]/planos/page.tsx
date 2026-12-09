@@ -1,31 +1,35 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { restaurantAccess } from "@/lib/access";
 import { estimatePlan, readTenantBilling } from "@/lib/billing";
 import { db } from "@/lib/db";
 import { restaurantSettings } from "@/lib/menu";
 import { sandboxSubscriptions } from "@/lib/mercado-pago/subscriptions";
 import { formatPrice } from "@/lib/money";
-import { checkoutCoupons, financialAudit } from "@/lib/schema";
+import { checkoutCoupons, financialAudit, pricingRecommendations } from "@/lib/schema";
 import { requireUser } from "@/lib/session";
-import { CouponForm, DisableCoupon, ProfileForm, SubscriptionForm, TrialForm } from "./forms";
+import { CouponForm, DisableCoupon, ProfileForm, SaveRecommendation, SubscriptionForm, TrialForm } from "./forms";
 
 export default async function RestaurantBilling({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const access = await restaurantAccess(await requireUser(), slug);
   if (access?.role !== "owner") notFound();
   const tenantId = access.tenant.id;
-  const [settings, use, coupons, history] = await Promise.all([
+  const [settings, use, coupons, history, recommendations] = await Promise.all([
     restaurantSettings(tenantId), readTenantBilling(tenantId),
     db().select().from(checkoutCoupons).where(eq(checkoutCoupons.tenantId, tenantId)).orderBy(checkoutCoupons.code),
-    db().select().from(financialAudit).where(and(eq(financialAudit.tenantId, tenantId))),
+    db().select({ count: sql<number>`count(*)::integer` }).from(financialAudit).where(eq(financialAudit.tenantId, tenantId)),
+    db().select().from(pricingRecommendations).where(eq(pricingRecommendations.tenantId, tenantId))
+      .orderBy(desc(pricingRecommendations.createdAt)).limit(10),
   ]);
   const trials = use.plans.filter((item) => item.trialDays > 0);
   const plan = use.contract?.plan;
   const cost = use.recommendation && estimatePlan(use.recommendation.monthlyCents, use.recommendation.orderFeeCents, use.projected);
-  const currentCost = use.contract && plan && estimatePlan(use.contract.account.monthlySnapshotCents ?? plan.monthlyCents,
-    use.contract.account.orderFeeSnapshotCents ?? plan.orderFeeCents, use.projected);
+  const monthly = use.contract?.account.cycleMonths === 12 && use.contract.account.recurringSnapshotCents !== null
+    ? Math.round(use.contract.account.recurringSnapshotCents / 12) : (use.contract?.account.monthlySnapshotCents ?? plan?.monthlyCents);
+  const currentCost = use.contract && plan && monthly !== undefined ? estimatePlan(monthly,
+    use.contract.account.orderFeeSnapshotCents ?? plan.orderFeeCents, use.projected) : undefined;
   return <section className="menu">
     <Link href={`/painel/${slug}`}>Voltar ao painel</Link>
     <h1>Planos e configuração financeira</h1>
@@ -50,8 +54,14 @@ export default async function RestaurantBilling({ params }: { params: Promise<{ 
           <DisableCoupon slug={slug} coupon={coupon} />
         </li>)}</ul>
       </section>
+      <section className="panel"><h2>Histórico de recomendações</h2>
+        <SaveRecommendation slug={slug} />
+        {recommendations.length === 0 ? <p>Nenhuma estimativa registrada.</p> : <ul className="product-list">{recommendations.map((row) => <li key={row.id}>
+          <span>{row.planName} · {row.projectedOrderCount} pedidos</span><span>{formatPrice(row.projectedMonthlyCents)}/mês</span>
+        </li>)}</ul>}
+      </section>
       <section className="panel"><h2>Auditoria financeira</h2>
-        {history.length === 0 ? <p>Nenhum evento registrado.</p> : <p>{history.length} eventos auditados. Consulte os pedidos no histórico de pagamentos.</p>}
+        {history[0].count === 0 ? <p>Nenhum evento registrado.</p> : <p>{history[0].count} eventos auditados. Consulte os pedidos no histórico de pagamentos.</p>}
         <Link href={`/painel/${slug}/pagamentos`}>Histórico de pagamentos</Link>
       </section>
     </div>

@@ -306,3 +306,18 @@ it("aplica limite diário atômico mesmo quando todas as mensagens têm estimati
   expect(reservations).toEqual(expect.arrayContaining(["reserved", "daily_limit"]));
   expect(await messageBudgetSummary(tenantId)).toMatchObject({ dailyCount: 1, dailyLimit: 1 });
 });
+
+it("agrega MRR anual e custos lançados sem usar o preço atual do catálogo", async () => {
+  const { platformReport } = await import("../src/lib/platform-report");
+  const { billingAccounts, platformOperatingCosts } = await import("../src/lib/schema");
+  const userId = await createRestaurant({ ...restaurant, slug: "bistro-finance", email: "finance@example.test" });
+  const tenantId = (await restaurantAccess(userId, "bistro-finance"))!.tenant.id;
+  const before = await platformReport();
+  await db().insert(billingAccounts).values({ tenantId, planKey: "start", state: "active", monthlySnapshotCents: 1990,
+    recurringSnapshotCents: 12000, cycleMonths: 12 });
+  await db().insert(platformOperatingCosts).values({ actorId: userId, amountCents: 300, description: "Custo de teste" });
+  const report = await platformReport();
+  expect(report.active - before.active).toBe(1);
+  expect(report.mrrCents - before.mrrCents).toBe(1000);
+  expect(report.operatingMonthCents - before.operatingMonthCents).toBe(300);
+});

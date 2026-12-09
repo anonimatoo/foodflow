@@ -2,20 +2,22 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, PreApproval } from "mercadopago";
 import { z } from "zod";
+import { appOrigin } from "../app-origin";
 import { db } from "../db";
 import { billingAccounts, billingPlans, financialAudit } from "../schema";
 
 export function sandboxSubscriptions() {
   const { MP_ENVIRONMENT, MP_ENABLE_TEST_SUBSCRIPTIONS, MP_TEST_BILLING_ACCESS_TOKEN, MP_TEST_BILLING_COLLECTOR_ID,
-    MP_TEST_BILLING_PAYER_EMAILS, MP_CLIENT_ID, APP_URL } = process.env;
+    MP_TEST_BILLING_PAYER_EMAILS, MP_CLIENT_ID, MP_TEST_BILLING_APP_ID } = process.env;
+  const appId = MP_TEST_BILLING_APP_ID || MP_CLIENT_ID;
   if (MP_ENVIRONMENT !== "sandbox" || MP_ENABLE_TEST_SUBSCRIPTIONS !== "true" ||
       !MP_TEST_BILLING_ACCESS_TOKEN?.startsWith("TEST-") || !/^\d+$/.test(MP_TEST_BILLING_COLLECTOR_ID ?? "") ||
-      !/^\d+$/.test(MP_CLIENT_ID ?? "") || !MP_TEST_BILLING_PAYER_EMAILS || !APP_URL) return;
+      !/^\d+$/.test(appId ?? "") || !MP_TEST_BILLING_PAYER_EMAILS) return;
   try {
-    const origin = new URL(APP_URL);
-    if (origin.protocol !== "https:" || origin.username || origin.password || origin.href !== origin.origin + "/") return;
+    const origin = appOrigin();
+    if (!origin) return;
     return { client: new PreApproval(new MercadoPagoConfig({ accessToken: MP_TEST_BILLING_ACCESS_TOKEN, options: { timeout: 8000 } })),
-      collectorId: MP_TEST_BILLING_COLLECTOR_ID!, appId: MP_CLIENT_ID!, origin,
+      collectorId: MP_TEST_BILLING_COLLECTOR_ID!, appId: appId!, origin,
       payers: new Set(MP_TEST_BILLING_PAYER_EMAILS.split(",").map((entry) => entry.trim().toLowerCase())) };
   } catch { return; }
 }
@@ -29,16 +31,16 @@ const providerAgreement = z.object({
   status: z.enum(["pending", "authorized", "paused", "cancelled"]),
   last_modified: z.iso.datetime({ offset: true }),
   auto_recurring: z.object({ currency_id: z.literal("BRL"), transaction_amount: z.number().positive(),
-    frequency: z.literal(1), frequency_type: z.literal("months") }),
+    frequency: z.union([z.literal(1), z.literal(12)]), frequency_type: z.literal("months") }),
   init_point: z.url().optional(),
   summarized: z.object({ charged_amount: z.number().nonnegative().nullish(),
     charged_quantity: z.number().int().nonnegative().nullish(), pending_charge_amount: z.number().nonnegative().nullish(), semaphore: z.string().nullish() }).optional(),
 });
 
-export function validatedAgreement(raw: unknown, reference: string, expectedCents: number, collector: string, app: string) {
+export function validatedAgreement(raw: unknown, reference: string, expectedCents: number, collector: string, app: string, cycleMonths: 1 | 12 = 1) {
   const data = providerAgreement.safeParse(raw);
   if (!data.success || data.data.external_reference !== reference || String(data.data.collector_id) !== collector ||
-      String(data.data.application_id) !== app || Math.abs(data.data.auto_recurring.transaction_amount * 100 - expectedCents) > 0.0001) return;
+      String(data.data.application_id) !== app || data.data.auto_recurring.frequency !== cycleMonths || Math.abs(data.data.auto_recurring.transaction_amount * 100 - expectedCents) > 0.0001) return;
   return data.data;
 }
 
@@ -55,7 +57,7 @@ type Account = typeof billingAccounts.$inferSelect;
 type Sandbox = NonNullable<ReturnType<typeof sandboxSubscriptions>>;
 
 async function applyAgreement(account: Account, raw: unknown, config: Sandbox) {
-  const agreement = account.providerReference && validatedAgreement(raw, account.providerReference, account.monthlySnapshotCents ?? 0, config.collectorId, config.appId);
+  const agreement = account.providerReference && validatedAgreement(raw, account.providerReference, account.recurringSnapshotCents ?? account.monthlySnapshotCents ?? 0, config.collectorId, config.appId, account.cycleMonths);
   if (!agreement || (account.providerPayerEmail && agreement.payer_email && agreement.payer_email.toLowerCase() !== account.providerPayerEmail) ||
       (account.providerSubscriptionId && account.providerSubscriptionId !== agreement.id)) return false;
   const state = agreement.status === "cancelled" ? "cancelled" : agreement.status === "paused" || (agreement.summarized?.semaphore === "red" && (agreement.summarized.pending_charge_amount ?? 0) > 0)
@@ -81,7 +83,7 @@ async function applyAgreement(account: Account, raw: unknown, config: Sandbox) {
   });
 }
 
-export async function beginSandboxSubscription(tenantId: string, actorId: string, slug: string, planKey: string, payer: string, expectedMonthly: number, expectedOrderFee: number) {
+export async function beginSandboxSubscription(tenantId: string, actorId: string, slug: string, planKey: string, payer: string, expectedAmount: number, expectedOrderFee: number, cycleMonths: 1 | 12) {
   const config = sandboxSubscriptions();
   if (!config || !config.payers.has(payer)) return "unavailable";
   const account = await db().transaction(async (tx) => {
@@ -89,10 +91,11 @@ export async function beginSandboxSubscription(tenantId: string, actorId: string
     const [existing] = await tx.select().from(billingAccounts).where(eq(billingAccounts.tenantId, tenantId));
     if (existing && existing.state !== "trial" && existing.state !== "cancelled") return;
     const [plan] = await tx.select().from(billingPlans).where(and(eq(billingPlans.key, planKey), eq(billingPlans.active, true)));
-    if (!plan || plan.monthlyCents < 1 || plan.monthlyCents !== expectedMonthly || plan.orderFeeCents !== expectedOrderFee) return;
+    const recurring = cycleMonths === 12 ? plan?.annualCents : plan?.monthlyCents;
+    if (!plan || !recurring || recurring !== expectedAmount || plan.orderFeeCents !== expectedOrderFee) return;
     const start = existing?.state === "trial" && existing.planKey === planKey ? existing.trialUntil : null;
     const payload = { planKey, state: "pending" as const, trialUntil: start, providerReference: randomUUID(),
-      monthlySnapshotCents: plan.monthlyCents, orderFeeSnapshotCents: plan.orderFeeCents,
+      monthlySnapshotCents: plan.monthlyCents, recurringSnapshotCents: recurring, cycleMonths, orderFeeSnapshotCents: plan.orderFeeCents,
       providerSubscriptionId: null, providerCheckoutUrl: null, providerPayerEmail: payer,
       chargedCents: 0, providerUpdatedAt: null, reconcileAfter: new Date(), updatedAt: new Date() };
     const [reserved] = await tx.insert(billingAccounts).values({ tenantId, ...payload })
@@ -104,8 +107,8 @@ export async function beginSandboxSubscription(tenantId: string, actorId: string
   try {
     const response = await config.client.create({
       body: {
-        auto_recurring: { frequency: 1, frequency_type: "months", currency_id: "BRL",
-          transaction_amount: account.monthlySnapshotCents! / 100,
+        auto_recurring: { frequency: account.cycleMonths, frequency_type: "months", currency_id: "BRL",
+          transaction_amount: account.recurringSnapshotCents! / 100,
           ...(account.trialUntil && account.trialUntil > new Date() ? { start_date: account.trialUntil.toISOString() } : {}) },
         payer_email: payer, external_reference: account.providerReference!, status: "pending",
         reason: `FoodFlow Pro ${account.planName} (homologação)`,
@@ -134,7 +137,7 @@ export async function manageSandboxSubscription(tenantId: string, operation: "sy
   }
   if (!id) return false;
   let response = await config.client.get({ id });
-  if (response.id !== id || !validatedAgreement(response, account.providerReference, account.monthlySnapshotCents ?? 0, config.collectorId, config.appId)) return false;
+  if (response.id !== id || !validatedAgreement(response, account.providerReference, account.recurringSnapshotCents ?? account.monthlySnapshotCents ?? 0, config.collectorId, config.appId, account.cycleMonths)) return false;
   if (operation === "cancel" && response.status !== "cancelled") {
     await config.client.update({ id, body: { status: "cancelled" } });
     response = await config.client.get({ id });

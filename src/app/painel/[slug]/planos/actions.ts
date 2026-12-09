@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { estimatePlan, readTenantBilling } from "@/lib/billing";
 import { restaurantAccess } from "@/lib/access";
 import { beginSandboxSubscription, manageSandboxSubscription } from "@/lib/mercado-pago/subscriptions";
 import { couponCode } from "@/lib/coupons";
 import { db } from "@/lib/db";
-import { billingAccounts, billingPlans, checkoutCoupons, financialAudit, tenantSettings } from "@/lib/schema";
+import { billingAccounts, billingPlans, checkoutCoupons, financialAudit, pricingRecommendations, tenantSettings } from "@/lib/schema";
 import { requireUser } from "@/lib/session";
 import { priceInCents } from "@/lib/validation";
 
@@ -20,7 +21,15 @@ export async function financeSettings(slug: string, _: State, form: FormData): P
   if (access?.role !== "owner") notFound();
   const tenantId = access.tenant.id;
   const operation = form.get("operation");
-  if (operation === "profile") {
+  if (operation === "pricing") {
+    const info = await readTenantBilling(tenantId);
+    const plan = info.recommendation;
+    if (!plan) return { error: "Ainda não há plano disponível para comparação." };
+    await db().insert(pricingRecommendations).values({
+      tenantId, actorId, planKey: plan.key, planName: plan.name, projectedOrderCount: info.projected,
+      projectedMonthlyCents: estimatePlan(plan.monthlyCents, plan.orderFeeCents, info.projected),
+    });
+  } else if (operation === "profile") {
     const parsed = z.object({
       address: z.string().trim().max(250), cancellation: z.string().trim().max(500),
       installments: z.coerce.number().int().min(1).max(12),
@@ -50,7 +59,7 @@ export async function financeSettings(slug: string, _: State, form: FormData): P
     await db().update(checkoutCoupons).set({ active: false })
       .where(and(eq(checkoutCoupons.tenantId, tenantId), eq(checkoutCoupons.id, id.data)));
   } else if (operation === "subscribe") {
-    const selection = z.object({ plan: z.string().regex(/^[a-z0-9-]{2,32}:[0-9]{1,8}:[0-9]{1,8}$/), payer: z.string().trim().toLowerCase().email().max(254), consent: z.literal("on") })
+    const selection = z.object({ plan: z.string().regex(/^[a-z0-9-]{2,32}:[0-9]{1,8}:[0-9]{1,8}:(1|12)$/), payer: z.string().trim().toLowerCase().email().max(254), consent: z.literal("on") })
       .safeParse(Object.fromEntries(form));
     if (!selection.success) return { error: "Confirme o plano, o comprador de teste e a autorização." };
     try {
@@ -86,7 +95,7 @@ export async function financeSettings(slug: string, _: State, form: FormData): P
   return { message: "Configuração salva." };
 }
 
-function quotedPlan(value: string, payer: string): [string, string, number, number] {
-  const [key, monthly, orderFee] = value.split(":");
-  return [key, payer, Number(monthly), Number(orderFee)];
+function quotedPlan(value: string, payer: string): [string, string, number, number, 1 | 12] {
+  const [key, price, orderFee, period] = value.split(":");
+  return [key, payer, Number(price), Number(orderFee), period === "12" ? 12 : 1];
 }

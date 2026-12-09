@@ -64,7 +64,7 @@ export function useCart(slug: string) {
     write(items.map((item) => item.productId === productId ? { ...item, notes } : item));
   }
 
-  return { items, change, setNotes };
+  return { items, change, setNotes, replaceItems: write };
 }
 
 type Product = {

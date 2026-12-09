@@ -1,7 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { after } from "next/server";
-import { databaseUrl } from "./database-url";
+import { databaseUrl, vercelHomologationDatabaseUrl } from "./database-url";
 import { neonPool } from "./neon-pool";
 import * as schema from "./schema";
 
@@ -18,7 +18,8 @@ function connect(connectionString: string, worker = false) {
 let database: ReturnType<typeof connect> | undefined;
 const workerPools = new WeakMap<object, ReturnType<typeof connect>>();
 
-function workerContext() {
+export function workerContext() {
+  if (process.env.VERCEL === "1") return;
   try { return getCloudflareContext(); } catch { return undefined; }
 }
 
@@ -35,6 +36,14 @@ export function db() {
     after(async () => { await workerDb.$client.end(); });
     return workerDb;
   }
-  database ??= connect(databaseUrl(process.env.DATABASE_URL));
+  if (!database) {
+    if (process.env.VERCEL === "1" && process.env.FOODFLOW_ENVIRONMENT !== "homologacao") {
+      throw new Error("O runtime Vercel está habilitado somente para homologação.");
+    }
+    const url = process.env.VERCEL === "1"
+      ? vercelHomologationDatabaseUrl(process.env.DATABASE_URL, process.env.NEON_HOMOLOGATION_HOST)
+      : databaseUrl(process.env.DATABASE_URL);
+    database = connect(url);
+  }
   return database;
 }

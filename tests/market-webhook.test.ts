@@ -34,3 +34,10 @@ it("rejeita assinatura adulterada, expirada ou ausente antes de consultar o pedi
   expect((await post(headers(Date.now()))).status).toBe(204);
   expect(reconcilePayment).toHaveBeenCalledWith({ id: orderId }, { providerPaymentId: paymentId }, paymentId);
 });
+
+it("ignora tópicos não suportados sem consultar uma transação", async () => {
+  vi.stubEnv("MP_WEBHOOK_SECRET", "chave-local-de-teste");
+  const request = new Request("https://example.test/api/mercado-pago/webhook?type=subscription_preapproval", { method: "POST" });
+  expect((await POST(request)).status).toBe(204);
+  expect(reconcilePayment).not.toHaveBeenCalled();
+});

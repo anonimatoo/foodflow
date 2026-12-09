@@ -22,7 +22,8 @@
     "neon:inspect": "tsx scripts/neon.ts",
     "db:connect": "tsx scripts/migrate.ts --connect-only",
     "cloudflare:verify": "tsx scripts/cloudflare-verify.ts",
-    "mp:verify": "tsx scripts/mercado-pago-verify.ts"
+    "mp:verify": "tsx scripts/mercado-pago-verify.ts",
+    "vercel:verify": "tsx scripts/vercel-verify.ts"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",

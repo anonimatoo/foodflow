@@ -2,16 +2,9 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import { billingAccounts, billingPlans, orderPayments, orders } from "./schema";
 
-export function estimatePlan(monthlyCents: number, orderFeeCents: number, orders: number) {
-  return monthlyCents + orderFeeCents * orders;
-}
+import { cheapestPlan } from "./pricing-calculations";
 
-export function cheapestPlan<T extends { key: string; monthlyCents: number; orderFeeCents: number }>(plans: T[], orderCount: number) {
-  return [...plans].sort((left, right) =>
-    estimatePlan(left.monthlyCents, left.orderFeeCents, orderCount) - estimatePlan(right.monthlyCents, right.orderFeeCents, orderCount) ||
-    left.monthlyCents - right.monthlyCents || left.key.localeCompare(right.key),
-  )[0];
-}
+export { cheapestPlan, estimatePlan } from "./pricing-calculations";
 
 export function brazilMonthPeriod(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric", month: "numeric" }).formatToParts(now);

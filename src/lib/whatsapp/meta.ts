@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gt, isNotNull, lte, sql } from "drizzle-orm";
+import { appOrigin } from "../app-origin";
 import { db } from "../db";
 import { messageReservations, metaConversations, orderPayments, orders } from "../schema";
 import { z } from "zod";
@@ -58,17 +59,17 @@ export async function parseMetaRequest(request: Request, limit = 64 * 1024) {
 
 function testSettings() {
   const { META_ENABLE_TEST_REPLIES, META_GRAPH_VERSION, META_TEST_PHONE_NUMBER_ID, META_TEST_RECIPIENTS,
-    META_TEST_ACCESS_TOKEN, META_TEST_RESTAURANT_SLUG, APP_URL } = process.env;
+    META_TEST_ACCESS_TOKEN, META_TEST_RESTAURANT_SLUG } = process.env;
   if (META_ENABLE_TEST_REPLIES !== "true" || !/^v\d+\.0$/.test(META_GRAPH_VERSION ?? "") ||
-      !/^\d+$/.test(META_TEST_PHONE_NUMBER_ID ?? "") || !META_TEST_ACCESS_TOKEN || !META_TEST_RESTAURANT_SLUG || !APP_URL) return;
+      !/^\d+$/.test(META_TEST_PHONE_NUMBER_ID ?? "") || !META_TEST_ACCESS_TOKEN || !META_TEST_RESTAURANT_SLUG) return;
   try {
-    const origin = new URL(APP_URL);
-    if (origin.protocol !== "https:" || origin.username || origin.password) return;
+    const origin = appOrigin();
+    if (!origin) return;
     const recipients = new Set(META_TEST_RECIPIENTS?.split(",").map((number) => number.trim()).filter((number) => /^[1-9][0-9]{7,14}$/.test(number)));
     if (!recipients.size) return;
     return {
       phoneId: META_TEST_PHONE_NUMBER_ID!, endpoint: `https://graph.facebook.com/${META_GRAPH_VERSION}/${META_TEST_PHONE_NUMBER_ID}/messages`,
-      slug: META_TEST_RESTAURANT_SLUG, token: META_TEST_ACCESS_TOKEN, recipients, publicUrl: origin.origin,
+      slug: META_TEST_RESTAURANT_SLUG, token: META_TEST_ACCESS_TOKEN, recipients, publicUrl: origin,
     };
   } catch { return; }
 }

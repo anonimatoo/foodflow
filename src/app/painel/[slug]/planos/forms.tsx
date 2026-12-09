@@ -59,14 +59,18 @@ function FormMessage({ state }: { state: { error?: string; message?: string } })
 }
 
 export function SubscriptionForm({ slug, plans, contract }: {
-  slug: string; plans: { key: string; name: string; monthlyCents: number; orderFeeCents: number }[];
+  slug: string; plans: { key: string; name: string; monthlyCents: number; annualCents: number | null; orderFeeCents: number }[];
   contract?: { state: string; providerReference: string | null; providerCheckoutUrl: string | null };
 }) {
   const [state, submit, pending] = useActionState(financeSettings.bind(null, slug), {});
   const mayCreate = !contract || ["trial", "cancelled"].includes(contract.state);
   return <form action={submit} className="form">
     {mayCreate && <>
-      <label>Plano de assinatura<select name="plan">{plans.map((plan) => <option key={plan.key} value={`${plan.key}:${plan.monthlyCents}:${plan.orderFeeCents}`}>{plan.name} · {formatPrice(plan.monthlyCents)}/mês · {formatPrice(plan.orderFeeCents)}/pedido pago</option>)}</select></label>
+      <label>Plano de assinatura<select name="plan">{plans.flatMap((plan) => {
+        const monthly = <option key={`${plan.key}:1`} value={`${plan.key}:${plan.monthlyCents}:${plan.orderFeeCents}:1`}>{plan.name} · {formatPrice(plan.monthlyCents)}/mês · {formatPrice(plan.orderFeeCents)}/pedido pago</option>;
+        if (plan.annualCents === null) return [monthly];
+        return [monthly, <option key={`${plan.key}:12`} value={`${plan.key}:${plan.annualCents}:${plan.orderFeeCents}:12`}>{plan.name} · {formatPrice(plan.annualCents)}/ano · {formatPrice(plan.orderFeeCents)}/pedido pago</option>];
+      })}</select></label>
       <label>E-mail do comprador de teste<input name="payer" type="email" required /></label>
       <label className="check-label"><input name="consent" type="checkbox" required /> Autorizo iniciar a assinatura exclusivamente no sandbox.</label>
       <button name="operation" value="subscribe" disabled={pending} className="button">Preparar autorização de teste</button>
@@ -76,6 +80,14 @@ export function SubscriptionForm({ slug, plans, contract }: {
       <button name="operation" value="sync" className="button secondary" disabled={pending}>Consultar assinatura</button>
       <button name="operation" value="cancel" className="button secondary" disabled={pending}>Cancelar assinatura de teste</button>
     </div>}
+    <FormMessage state={state} />
+  </form>;
+}
+
+export function SaveRecommendation({ slug }: { slug: string }) {
+  const [state, submit, pending] = useActionState(financeSettings.bind(null, slug), {});
+  return <form action={submit} className="form">
+    <button name="operation" value="pricing" className="button secondary" disabled={pending}>Registrar estimativa atual</button>
     <FormMessage state={state} />
   </form>;
 }

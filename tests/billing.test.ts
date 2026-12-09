@@ -43,3 +43,12 @@ it("lê o envelope pela chave anterior apenas para o mesmo tenant", () => {
   expect(() => decryptSellerTokenRing(current, previous, randomUUID(), ciphertext)).toThrow();
   expect(decryptSellerTokenRing(current, previous, tenant, encryptSellerTokens(current, tenant, data))).toEqual({ data, previous: false });
 });
+
+it("confere periodicidade anual antes de aceitar evidência do PreApproval", () => {
+  const reference = randomUUID();
+  const valid = { id: "agreement-fixture", collector_id: 47, application_id: 55, external_reference: reference,
+    status: "authorized", last_modified: "2026-12-10T10:00:00Z",
+    auto_recurring: { currency_id: "BRL", frequency: 12, frequency_type: "months", transaction_amount: 119.9 } };
+  expect(validatedAgreement(valid, reference, 11990, "47", "55", 12)).toBeDefined();
+  expect(validatedAgreement(valid, reference, 11990, "47", "55")).toBeUndefined();
+});

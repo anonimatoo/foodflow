@@ -2,30 +2,27 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, OAuth } from "mercadopago";
 import { z } from "zod";
+import { mercadoPagoCallbackPath, mercadoPagoEndpoints } from "../app-origin";
 import { db } from "../db";
 import { financialAudit, memberships, paymentIntegrations, paymentOAuthStates } from "../schema";
 import { decryptSellerTokenRing, encryptSellerTokens } from "./encryption";
 
-export const callbackPath = "/api/mercado-pago/callback";
+export const callbackPath = mercadoPagoCallbackPath;
 
 export function sandboxOAuthSettings() {
-  const { MP_ENVIRONMENT, MP_TEST_ACCESS_TOKEN, MP_CLIENT_ID, MP_CLIENT_SECRET, MP_REDIRECT_URI, TOKEN_ENCRYPTION_KEY, TOKEN_ENCRYPTION_PREVIOUS_KEY, APP_URL } = process.env;
+  const { MP_ENVIRONMENT, MP_TEST_ACCESS_TOKEN, MP_CLIENT_ID, MP_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY, TOKEN_ENCRYPTION_PREVIOUS_KEY } = process.env;
   if (TOKEN_ENCRYPTION_PREVIOUS_KEY && !/^[a-f0-9]{64}$/i.test(TOKEN_ENCRYPTION_PREVIOUS_KEY)) return;
   if (MP_ENVIRONMENT !== "sandbox" || !MP_TEST_ACCESS_TOKEN?.startsWith("TEST-") || !MP_CLIENT_ID ||
-      !MP_CLIENT_SECRET || !MP_REDIRECT_URI || !APP_URL || !TOKEN_ENCRYPTION_KEY ||
+      !MP_CLIENT_SECRET || !TOKEN_ENCRYPTION_KEY ||
       !/^[a-f0-9]{64}$/i.test(TOKEN_ENCRYPTION_KEY)) return;
-  try {
-    const app = new URL(APP_URL);
-    if (app.protocol !== "https:" || app.username || app.password || app.pathname !== "/" || app.search || app.hash ||
-      MP_REDIRECT_URI !== new URL(callbackPath, app).href) return;
-  } catch {
-    return;
-  }
+  const endpoints = mercadoPagoEndpoints();
+  if (!endpoints) return;
   return {
     client: new OAuth(new MercadoPagoConfig({ accessToken: MP_TEST_ACCESS_TOKEN, options: { timeout: 8000 } })),
     clientId: MP_CLIENT_ID,
     clientSecret: MP_CLIENT_SECRET,
-    redirectUri: MP_REDIRECT_URI,
+    redirectUri: endpoints.callback,
+    webhookUrl: endpoints.webhook,
     encryptionKey: Buffer.from(TOKEN_ENCRYPTION_KEY, "hex"),
     previousKey: TOKEN_ENCRYPTION_PREVIOUS_KEY ? Buffer.from(TOKEN_ENCRYPTION_PREVIOUS_KEY, "hex") : undefined,
   };
