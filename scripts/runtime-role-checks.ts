@@ -1,17 +1,7 @@
-import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
 
 export const runtimeRole = "foodflow_homolog_runtime";
-
-export function scramVerifier(password: string) {
-  const salt = randomBytes(16);
-  const salted = pbkdf2Sync(password, salt, 4096, 32, "sha256");
-  const client = createHmac("sha256", salted).update("Client Key").digest();
-  const stored = createHash("sha256").update(client).digest("base64");
-  const server = createHmac("sha256", salted).update("Server Key").digest("base64");
-  return `SCRAM-SHA-256$4096:${salt.toString("base64")}$${stored}:${server}`;
-}
 
 export async function runtimeGrants() {
   return readFile(new URL("./homologation-runtime-grants.sql", import.meta.url), "utf8");
@@ -64,6 +54,9 @@ export async function inspectRuntimeRole(client: PoolClient) {
 }
 
 export async function createRuntimeRole(client: PoolClient, password: string) {
-  // The default role attributes are restricted. Avoid spelling out superuser-controlled flags on managed PostgreSQL.
-  await client.query(`create role ${runtimeRole} login password '${scramVerifier(password)}'`);
+  // CREATE ROLE does not accept a bind parameter. Strict hex validation makes this literal safe.
+  if (!/^[0-9a-f]{64}$/i.test(password)) throw new Error("Formato de senha incompatível.");
+  await client.query("set local password_encryption = 'scram-sha-256'");
+  // Neon needs the original password to synchronize the role with its control plane.
+  await client.query(`create role ${runtimeRole} login password '${password}'`);
 }

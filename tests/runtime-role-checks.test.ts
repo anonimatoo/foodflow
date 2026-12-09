@@ -5,7 +5,7 @@ import { createRuntimeRole, inspectRuntimeRole, missingRuntimeGrants, runtimeGra
 import { requireScramBinding } from "../src/lib/neon-pool";
 import { testPostgres } from "./postgres";
 
-it("cria login como CREATEROLE sem superusuário e autentica o verificador SCRAM com channel binding", async () => {
+it("cria login como CREATEROLE sem superusuário e autentica o SCRAM gerado pelo PostgreSQL com channel binding", async () => {
   const pg = await testPostgres({ tls: true });
   const admin = new Pool({ connectionString: pg.url });
   const password = randomBytes(32).toString("hex");

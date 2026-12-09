@@ -118,3 +118,15 @@ npm run db:runtime-role:check
 ```
 
 Se a etapa `CREATE ROLE` devolver `42501`, confira as permissões do executor no Neon. Se a etapa `GRANT` falhar, confira a lista de privilégios sem autoridade de concessão e o schema existente. Se o papel já existir e a autenticação devolver `28P01`, confirme no gerenciador se a senha usada é a do papel existente. Em caso de dúvida, mantenha o Hyperdrive atual e compartilhe apenas o relatório redigido.
+
+#### XX000 após CREATE ROLE no Neon
+
+O PostgreSQL local aceita um verificador SCRAM pré-calculado. Para criar papéis no Neon via SQL, forneça a senha original. A documentação do Neon informa que o serviço rejeita verificadores SCRAM ou MD5 fornecidos pelo cliente. No código público, a extensão encaminha alterações de papéis ao plano de controle durante o evento anterior ao COMMIT. Isso explica por que uma incompatibilidade pode aparecer somente ao confirmar a transação. O SQLSTATE `XX000` isolado também pode representar outras falhas, inclusive no serviço de controle.
+
+O provisionamento atualizado usa a mesma senha protegida já configurada, solicita que o PostgreSQL armazene um verificador SCRAM e preserva TLS e SCRAM-SHA-256-PLUS na autenticação. Execute o comando com o arquivo e o terminal de segredos protegidos, sem depuração que registre o texto das consultas. Se o COMMIT falhar, o script abre uma nova sessão somente leitura para inspecionar a existência e o estado do papel. O diagnóstico imprime mensagens reconhecidas e sanitizadas, sem imprimir o texto bruto do servidor, seus detalhes ou as consultas SQL. O estado observado após a falha não deve ser tratado como prova de rollback.
+
+A API e o Console do Neon concedem `neon_superuser` aos papéis criados por esses canais. O comando SQL é o caminho escolhido para criar o papel com os privilégios mínimos. A CLI anuncia perfis predefinidos de leitura/escrita, mas não usamos esses perfis porque o runtime exige a matriz específica do arquivo de concessões.
+
+- [Gerenciamento de papéis e formato de senha no Neon](https://neon.com/docs/manage/roles#manage-roles-with-sql)
+- [Encaminhamento de DDL no código público do Neon](https://github.com/neondatabase/neon/blob/main/pgxn/neon/neon_ddl_handler.c)
+- [Issue Neon #12986 sobre XX000 no COMMIT após envio de verificador](https://github.com/neondatabase/neon/issues/12986)

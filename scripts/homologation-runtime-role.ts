@@ -1,4 +1,5 @@
 import { requireHomologationUrls } from "../src/lib/database-url";
+import { describeRuntimeError } from "./runtime-role-errors";
 import { neonPool } from "../src/lib/neon-pool";
 import { candidateHomologationHost, foodflowProjectId, inspectNeon, neonManagement } from "./neon-management";
 import { createRuntimeRole, inspectRuntimeRole, missingRuntimeGrants, runtimeGrants, runtimeRole } from "./runtime-role-checks";
@@ -10,15 +11,21 @@ let stage = "configuração";
 let writeStarted = false;
 let committed = false;
 
-function safeCode(error: unknown) {
-  const code = (error as { code?: string })?.code;
-  if (code && /^[A-Z0-9_]{5,20}$/.test(code)) return code;
-  if (error instanceof Error) {
-    if (error.message === "Neon não negociou SCRAM-SHA-256-PLUS.") return "SCRAM_PLUS_AUSENTE";
-    const providerStatus = /^Neon API retornou HTTP (\d{3})\.$/.exec(error.message)?.[1];
-    if (providerStatus) return `HTTP_${providerStatus}`;
-  }
-  return undefined;
+let confirmedDirectUrl: string | undefined;
+
+async function inspectAfterCommitError(connectionString: string) {
+  const inspection = neonPool(connectionString, { max: 1, connectionTimeoutMillis: 8_000 });
+  try {
+    const connection = await inspection.connect();
+    try {
+      await connection.query("begin read only");
+      try {
+        console.log(JSON.stringify({ verificacaoAposCommit: await inspectRuntimeRole(connection) }));
+      } finally { await connection.query("rollback"); }
+    } finally { connection.release(); }
+  } catch (error) {
+    console.error(JSON.stringify({ etapa: "verificação após COMMIT", ...describeRuntimeError(error) }));
+  } finally { await inspection.end(); }
 }
 
 async function run() {
@@ -33,6 +40,7 @@ async function run() {
   const { direct } = requireHomologationUrls(env.DATABASE_MIGRATION_URL, env.DATABASE_URL, candidateHomologationHost);
   if (new URL(direct).pathname !== "/neondb") throw new Error("Banco fora do escopo.");
 
+  confirmedDirectUrl = direct;
   stage = "autenticação administrativa";
   const pool = neonPool(direct, { max: 1, connectionTimeoutMillis: 8_000 });
   try {
@@ -104,10 +112,13 @@ async function run() {
 }
 
 try { await run(); } catch (error) {
-  const code = safeCode(error);
-  console.error(`Falha na etapa ${stage}${code ? ` (${code})` : ""}.`);
+  console.error(JSON.stringify({ etapa: stage, ...describeRuntimeError(error) }));
   if (stage === "configuração") console.error("Confira NEON_API_KEY e, para criar o papel, FOODFLOW_RUNTIME_DB_PASSWORD.");
   if (committed) console.error("O COMMIT foi confirmado. O papel permanece criado e a senha não será redefinida.");
-  else if (writeStarted) console.error("O COMMIT não foi confirmado. Execute db:runtime-role:check antes de tentar novamente.");
+  else if (stage === "commit" && confirmedDirectUrl) {
+    console.error("O COMMIT não foi confirmado. Verificando o papel em uma nova sessão somente leitura.");
+    await inspectAfterCommitError(confirmedDirectUrl);
+    console.error("Execute db:runtime-role:check antes de qualquer nova tentativa.");
+  } else if (writeStarted) console.error("O provisionamento foi interrompido. Verifique o estado com db:runtime-role:check.");
   process.exitCode = 1;
 }
