@@ -189,7 +189,8 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   const { pairPrintDevice, findPrintDevice, claimPrintJob, finishPrintJob, queueReprint } = await import("../src/lib/print-queue");
   const { kitchenTicket } = await import("../src/lib/print-tickets");
   const { advanceKitchenOrder, kitchenOrders } = await import("../src/lib/kitchen");
-  const { orderItems, orders, printJobs, tenantSettings } = await import("../src/lib/schema");
+  const { saveRecipeLine } = await import("../src/lib/ingredient-stock");
+  const { ingredients, orderIngredientUsage, orderItems, orders, printJobs, tenantSettings } = await import("../src/lib/schema");
   const owner = await createRestaurant({ ...restaurant, slug: "bistro-financeiro", email: "fin@example.test" });
   const tenant = (await restaurantAccess(owner, "bistro-financeiro"))!.tenant.id;
   const token = await pairPrintDevice(tenant, { name: "Térmica", sector: "Cozinha", width: 58, automatic: true });
@@ -200,6 +201,10 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
     tenantId: tenant, name: "Hambúrguer", description: "Pão e queijo", priceCents: 2200, stock: 2,
   }).returning();
   await db().insert(tenantSettings).values({ tenantId: tenant, preparationMinutes: 25, deliveryFeeCents: 500 });
+  const [flour] = await db().insert(ingredients).values({ tenantId: tenant, name: "Farinha", unit: "g", balance: 1000 }).returning();
+  const [oil] = await db().insert(ingredients).values({ tenantId: tenant, name: "Óleo", unit: "ml", balance: 0 }).returning();
+  expect(await saveRecipeLine(tenant, { productId: product.id, ingredientId: flour.id, portions: 3, quantity: 1000 })).toBe(true);
+  expect(await saveRecipeLine(tenant, { productId: product.id, ingredientId: oil.id, portions: 3, quantity: 300 })).toBe(true);
   const input = {
     key: randomUUID(), items: [{ productId: product.id, quantity: 2, notes: "Sem molho" }],
     expectedSubtotalCents: 4400, expectedTotalCents: 4900,
@@ -211,6 +216,9 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(await createUnpaidOrder(tenant, { ...input, key: randomUUID() }, "65432")).toEqual({ error: "invalid_cart" });
   expect(await kitchenOrders(tenant, "owner")).toEqual([]);
   expect(await claimPrintJob(device)).toBeUndefined();
+  expect(await db().select().from(orderIngredientUsage).where(eq(orderIngredientUsage.orderId, order!.id)))
+    .toEqual(expect.arrayContaining([expect.objectContaining({ ingredientId: flour.id, quantity: 667, consumedAt: null })]));
+  await saveRecipeLine(tenant, { productId: product.id, ingredientId: flour.id, portions: 3, quantity: 30 });
   expect(await kitchenTicket(tenant, order!.id, "kitchen")).toBeUndefined();
   expect(await listFinancialReview(tenant)).toEqual([]);
   await expect(db().update(orders).set({ totalCents: 123 }).where(eq(orders.id, order!.id))).rejects.toThrow();
@@ -225,10 +233,16 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(await applyPaymentEvidence(order!.id, { ...evidence, transaction_amount: 48 })).toBe(false);
   expect(await applyPaymentEvidence(order!.id, { ...evidence, collector_id: 65433 })).toBe(false);
   expect(await applyPaymentEvidence(order!.id, evidence, "8977")).toBe(false);
+  expect(await applyPaymentEvidence(order!.id, evidence)).toBe(true);
+  expect(await kitchenOrders(tenant, "owner")).toEqual([]);
+  expect((await db().select().from(ingredients).where(eq(ingredients.id, flour.id)))[0].balance).toBe(1000);
+  await db().update(ingredients).set({ balance: 200 }).where(eq(ingredients.id, oil.id));
   expect(await Promise.all([applyPaymentEvidence(order!.id, evidence), applyPaymentEvidence(order!.id, evidence)]))
     .toEqual([true, true]);
   const [inventory] = await db().select({ stock: products.stock }).from(products).where(eq(products.id, product.id));
   expect(inventory.stock).toBe(0);
+  expect((await db().select().from(ingredients).where(eq(ingredients.id, flour.id)))[0].balance).toBe(333);
+  expect((await db().select().from(ingredients).where(eq(ingredients.id, oil.id)))[0].balance).toBe(0);
   expect(await kitchenOrders(tenant, "owner")).toMatchObject([{ id: order!.id, state: "confirmed", items: [{ notes: "Sem molho" }] }]);
   expect(await kitchenOrders(randomUUID(), "owner")).toEqual([]);
   const claims = (await Promise.all([claimPrintJob(device), claimPrintJob(device)])).filter((job) => job !== undefined);
@@ -269,6 +283,9 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
     reasons: ["Pagamento aprovado no FoodFlow e pedido ainda aguardando liberação."],
   }]);
   expect(await listFinancialReview(randomUUID())).toEqual([]);
+  const refund = { ...evidence, status: "refunded", date_last_updated: new Date(Date.now() + 5000).toISOString() };
+  expect(await applyPaymentEvidence(order!.id, refund)).toBe(true);
+  expect((await db().select().from(ingredients).where(eq(ingredients.id, flour.id)))[0].balance).toBe(333);
 });
 
 it("mantém o orçamento de mensagens fechado por padrão e reserva limite sem duplicar eventos", async () => {

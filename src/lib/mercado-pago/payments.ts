@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, Payment, PaymentRefund, User } from "mercadopago";
 import { z } from "zod";
 import { mercadoPagoEndpoints } from "../app-origin";
+import { consumeOrderIngredients } from "../order-ingredient-stock";
 import { queueAutomaticPrint } from "../print-queue";
 import { db } from "../db";
 import { financialAudit, orderItems, orderPayments, orders, paymentIntegrations, products } from "../schema";
@@ -106,7 +107,10 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     const updatedAt = new Date(evidence.date_last_updated);
     const accepted = evidence.status === "approved" && Boolean(evidence.date_approved);
     if (evidence.status === "approved" && !accepted) return false;
-    if (charge.providerUpdatedAt && updatedAt <= charge.providerUpdatedAt) return true;
+    const duplicate = charge.providerUpdatedAt?.getTime() === updatedAt.getTime();
+    const retryRelease = duplicate && !awaitingFee && accepted && order.financialStatus === "approved" &&
+      order.operationalStatus === "awaiting_payment" && new Date() < order.expiresAt;
+    if (charge.providerUpdatedAt && (updatedAt < charge.providerUpdatedAt || (duplicate && !retryRelease))) return true;
 
     const map = { pending: "awaiting_payment", in_process: "processing", approved: "approved", rejected: "refused",
       cancelled: "cancelled", refunded: "refunded", charged_back: "disputed" } as const;
@@ -115,6 +119,7 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     if (final && (status === "awaiting_payment" || status === "processing" || status === "refused")) return true;
     if ((order.financialStatus === "refunded" || order.financialStatus === "disputed") && status === "approved") return true;
 
+    let ingredientShortage = false;
     let release = accepted && !awaitingFee && order.operationalStatus === "awaiting_payment" &&
       new Date(evidence.date_approved!) <= order.expiresAt && new Date() < order.expiresAt;
     if (release) {
@@ -126,6 +131,10 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
       const quantities = new Map(items.map((item) => [item.productId, item.quantity]));
       release = items.length > 0 && items.length === inventory.length &&
         inventory.every((product) => product.stock === null || product.stock >= quantities.get(product.id)!);
+      if (release && !await consumeOrderIngredients(tx, order.tenantId, order.id)) {
+        ingredientShortage = true;
+        release = false;
+      }
       if (release) {
         for (const product of inventory) {
           if (product.stock !== null) await tx.update(products).set({ stock: product.stock - quantities.get(product.id)! })
@@ -145,10 +154,10 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
       operationalStatus: release ? "confirmed" : order.operationalStatus,
     }).where(eq(orders.id, order.id));
     if (release) await queueAutomaticPrint(tx, order.tenantId, order.id);
-    if (order.financialStatus !== status || awaitingFee) {
+    if (order.financialStatus !== status || (!duplicate && (awaitingFee || ingredientShortage)) || (duplicate && release)) {
       await tx.insert(financialAudit).values({
         tenantId: order.tenantId, reference: order.id,
-        action: awaitingFee ? "payment.commission_review" : `payment.${status}`,
+        action: awaitingFee ? "payment.commission_review" : ingredientShortage ? "payment.ingredient_shortage" : `payment.${status}`,
       });
     }
     return true;

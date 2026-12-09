@@ -5,6 +5,7 @@ import { quoteCart } from "./checkout";
 import { activeBillingCommission } from "./billing";
 import { couponCode, quoteCoupon } from "./coupons";
 import { sandboxCommissionCents, sandboxSplitEligible } from "./mercado-pago/split";
+import { snapshotOrderIngredients } from "./order-ingredient-stock";
 import { db } from "./db";
 import { couponRedemptions, orderItems, orderPayments, orders, orderSequences, tenants, tenantSettings } from "./schema";
 import { storeOpen } from "./store-hours";
@@ -106,6 +107,7 @@ export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sel
       unitPriceCents: line.price, quantity: line.quantity, listPriceCents: line.listPrice,
       description: line.description, imageUrl: line.imageUrl, notes: line.notes, options: line.options, comboItems: line.comboItems,
     })));
+    await snapshotOrderIngredients(tx, tenantId, order.id, sortedItems);
     return { order };
   });
 }

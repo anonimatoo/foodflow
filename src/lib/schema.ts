@@ -449,3 +449,16 @@ export const recipeIngredients = pgTable("recipe_ingredients", {
   foreignKey({ columns: [table.tenantId, table.ingredientId], foreignColumns: [ingredients.tenantId, ingredients.id] }),
   check("recipe_ingredient_quantity_positive", sql`${table.quantity} > 0`),
 ]);
+
+export const orderIngredientUsage = pgTable("order_ingredient_usage", {
+  tenantId: uuid().notNull(),
+  orderId: uuid().notNull(),
+  ingredientId: uuid().notNull(),
+  quantity: bigint({ mode: "number" }).notNull(),
+  consumedAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.orderId, table.ingredientId] }),
+  foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
+  foreignKey({ columns: [table.tenantId, table.ingredientId], foreignColumns: [ingredients.tenantId, ingredients.id] }),
+  check("order_ingredient_quantity_positive", sql`${table.quantity} > 0`),
+]);

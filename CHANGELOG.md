@@ -63,3 +63,5 @@
 - Central de impressão com agente ESC/POS local, registro por setor, fila persistente, retentativas, controle de duplicidade, histórico e reimpressão pelo proprietário.
 - Diagnóstico de homologação com estados redigidos, verificação remota de leitura opcional e bloqueio explícito do endpoint Neon conhecido de produção.
 - Estoque de ingredientes com mínimo, compras, saídas por consumo ou desperdício e histórico. Fichas por produto e cálculo por porção pelo último custo informado.
+- Baixa automática de ingredientes da ficha ao liberar pedidos pagos. A composição é registrada no pedido, e a falta de saldo bloqueia a cozinha sem baixa parcial. Reembolsos não estornam ingredientes já consumidos.
+- Inspeção explícita da identidade Neon e validação de timestamps e hashes das migrações remotas antes de aplicar mudanças.
