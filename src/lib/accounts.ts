@@ -1,0 +1,35 @@
+import { eq, sql } from "drizzle-orm";
+import { db } from "./db";
+import { hashPassword, verifyPassword } from "./password";
+import { loginLimits, memberships, tenants, users } from "./schema";
+import type { registration } from "./validation";
+import type { z } from "zod";
+
+export async function createRestaurant(input: z.output<typeof registration>) {
+  const passwordHash = await hashPassword(input.password);
+  return db().transaction(async (tx) => {
+    const [user] = await tx.insert(users).values({ email: input.email, passwordHash }).returning({ id: users.id });
+    const [tenant] = await tx.insert(tenants).values({
+      slug: input.slug, tradeName: input.tradeName, legalName: input.legalName, cnpj: input.cnpj,
+    }).returning({ id: tenants.id });
+    await tx.insert(memberships).values({ tenantId: tenant.id, userId: user.id, role: "owner" });
+    return user.id;
+  });
+}
+
+export async function authenticate(email: string, password: string) {
+  const deadline = sql`now() + interval '15 minutes'`;
+  const [limit] = await db().insert(loginLimits)
+    .values({ key: email, attempts: 1, resetAt: deadline })
+    .onConflictDoUpdate({
+      target: loginLimits.key,
+      set: {
+        attempts: sql`case when ${loginLimits.resetAt} <= now() then 1 else least(${loginLimits.attempts} + 1, 11) end`,
+        resetAt: sql`case when ${loginLimits.resetAt} <= now() then ${deadline} else ${loginLimits.resetAt} end`,
+      },
+    }).returning({ attempts: loginLimits.attempts });
+
+  if (limit.attempts > 10) return;
+  const [user] = await db().select().from(users).where(eq(users.email, email));
+  if (await verifyPassword(password, user?.passwordHash)) return user?.id;
+}
