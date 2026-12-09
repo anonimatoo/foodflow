@@ -15,10 +15,11 @@ export async function importCatalog(slug: string, previous: CsvState, form: Form
   const file = form.get("csv");
   if (!(file instanceof File) || !file.size || file.size > csvLimitBytes) return { error: "Escolha um CSV de até 128 KiB." };
   const content = await file.text();
-  const digest = createHash("sha256").update(content).digest("hex");
+  const fromPdf = form.get("source") === "pdf";
+  const digest = createHash("sha256").update(fromPdf ? "pdf\0" : "csv\0").update(content).digest("hex");
   if (form.get("intent") === "import" && previous.digest === digest) {
-    const result = await applyCatalogCsv(access.tenant.id, content);
-    if (result.error) return { error: result.error };
+    const result = await applyCatalogCsv(access.tenant.id, content, fromPdf);
+    if ("error" in result) return { error: result.error };
     revalidatePath(`/painel/${slug}`);
     return { message: `${result.count} produtos importados como rascunho.` };
   }

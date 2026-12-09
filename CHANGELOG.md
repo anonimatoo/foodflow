@@ -50,3 +50,10 @@
 - Gestão de equipe por restaurante com vinculação de contas existentes, alteração de função, revogação de acesso e auditoria.
 - Auditoria inicial de dez projetos open source com licenças, avisos públicos e condições de integração.
 - Verificação HTTPS do Worker com página inicial e diagnóstico autenticado de banco antes de divulgar os endereços de integração.
+
+## Comandas, documentos e Menu Scanner
+
+- Comanda de cozinha em 58 e 80 mm e relatório financeiro administrativo com impressão e opção de salvar PDF pelo navegador.
+- Extração local de texto de cardápios PDF, correção manual e importação como rascunho, com verificação de duplicidade por restaurante.
+- Preflight de token e permissões de leitura Cloudflare para o executor de homologação.
+- Primeira visão do Financial Guard no painel de pagamentos, com evidências de confirmação incompleta ou pedido bloqueado para a cozinha.

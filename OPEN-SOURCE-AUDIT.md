@@ -23,3 +23,7 @@ A grafia dos IDs é a publicada na API. MIT exige preservação do copyright e t
 2. **Documentos.** Validar PDFme e seus subpacotes com versão fixa, lockfile e avisos resolvidos. Gerar documentos por restaurante com identidade visual e identificação explícita como documento operacional.
 3. **Scanner.** Validar primeiro PDF textual e imagens no navegador. Definir limites, revisão de preços e duplicidades no mesmo fluxo de rascunho já usado para CSV. Revalidar a versão e as dependências de cada pacote antes de integrar.
 4. **Etapas posteriores.** Implementar cálculo financeiro, estoque e PDV sobre o domínio existente. Avaliar modelo local e provedor conversacional somente depois de estabilizar os fluxos determinísticos. Conservar as evidências de licença e origem no commit que incorporar cada componente.
+
+## Componente incorporado
+
+O Menu Scanner usa `pdfjs-dist@6.5.438` com versão fixa e worker servido pelo próprio aplicativo. O uso é restrito à extração local de texto. O PDF original não é enviado ao servidor. A licença Apache-2.0 do pacote está em [public/licencas/pdfjs.txt](public/licencas/pdfjs.txt) e é distribuída com a aplicação. `npm audit` é executado sobre o lockfile do FoodFlow. PDFme, Tesseract.js e os adaptadores de impressoras seguem sem instalação.

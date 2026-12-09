@@ -1,11 +1,13 @@
+import { eq } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
 import { db } from "./db";
-import { products } from "./schema";
+import { catalogCsvColumns as columns } from "./catalog-csv-format";
+import { catalogNameKey } from "./menu-scanner";
+import { products, tenants } from "./schema";
 import { catalogProductInput } from "./validation";
 
 export const csvLimitBytes = 128 * 1024;
-const columns = ["nome", "descricao", "ingredientes", "preco", "imagem", "estoque", "posicao", "destaque", "publicado"] as const;
 
 export function inspectCatalogCsv(input: string) {
   if (new TextEncoder().encode(input).byteLength > csvLimitBytes) return { error: "O arquivo excede 128 KiB." } as const;
@@ -40,11 +42,27 @@ export function inspectCatalogCsv(input: string) {
   }
 }
 
-export async function applyCatalogCsv(tenantId: string, input: string) {
+export async function applyCatalogCsv(tenantId: string, input: string, checkDuplicates = false) {
   const result = inspectCatalogCsv(input);
   if (!result.values) return { error: result.error };
-  await db().insert(products).values(result.values.map((product) => ({ ...product, tenantId, isActive: false })));
-  return { count: result.values.length };
+  const rows = result.values.map((product) => ({ ...product, tenantId, isActive: false }));
+  if (!checkDuplicates) {
+    await db().insert(products).values(rows);
+    return { count: rows.length };
+  }
+  return db().transaction(async (tx) => {
+    const [tenant] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for("update");
+    if (!tenant) return { error: "Restaurante indisponível." };
+    const existing = await tx.select({ name: products.name }).from(products).where(eq(products.tenantId, tenantId));
+    const taken = new Set(existing.map(({ name }) => catalogNameKey(name)));
+    for (const row of rows) {
+      const key = catalogNameKey(row.name);
+      if (taken.has(key)) return { error: `O produto “${row.name}” já está no catálogo ou no arquivo.` };
+      taken.add(key);
+    }
+    await tx.insert(products).values(rows);
+    return { count: rows.length };
+  });
 }
 
 export function exportCatalogCsv(products: (typeof import("./schema").products.$inferSelect)[]) {

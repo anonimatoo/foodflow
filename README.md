@@ -29,3 +29,9 @@ A continuidade inclui catálogo administrável, checkout de visitante em sandbox
 Em `/cadastro/equipe`, colaboradores criam uma conta sem cadastrar um restaurante. Depois compartilham o código exibido em **Meus restaurantes** com o proprietário. Em **Equipe**, o proprietário vincula o código, escolhe a função e pode revogar o vínculo. A revogação afeta somente o restaurante selecionado. Alterações ficam registradas na trilha de auditoria.
 
 A avaliação de bibliotecas e sistemas externos está em [OPEN-SOURCE-AUDIT.md](OPEN-SOURCE-AUDIT.md).
+
+## Comandas e PDF
+
+Na cozinha, use **Imprimir comanda** no pedido confirmado e selecione a largura de 58 ou 80 mm. Na janela do navegador, escolha uma impressora instalada no computador ou **Salvar como PDF**. Configure papel e margens no driver, que podem variar entre modelos. No superadministrador, **Imprimir ou salvar PDF** abre o relatório financeiro operacional. Comandas e relatórios são documentos não fiscais.
+
+No painel do restaurante, abra **Extrair cardápio de PDF** na seção de importação. O navegador lê PDFs com texto selecionável de até 10 MiB e 15 páginas. Revise as linhas, prepare os itens, valide a prévia e importe os rascunhos. Linhas sem preço reconhecido ou com nome repetido são sinalizadas. Categorias, descrições, adicionais e outros campos podem ser preenchidos no editor do catálogo. O recurso está limitado a PDF textual e ao fluxo CSV existente.

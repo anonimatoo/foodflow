@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 
 const password = "senha-local-de-teste";
 
@@ -160,4 +162,79 @@ test("proprietário concede e revoga acesso de cozinha sem expor a equipe", asyn
   } finally {
     await employee.close();
   }
+});
+
+function textMenuPdf() {
+  const stream = "BT /F1 12 Tf 72 740 Td (Pizza da Casa R$ 39,90) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let doc = "%PDF-1.4\n";
+  const offsets = objects.map((body, index) => {
+    const offset = doc.length;
+    doc += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const xref = doc.length;
+  doc += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) doc += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  return Buffer.from(doc + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+
+test("extrai texto de PDF no navegador, revisa preços e importa apenas rascunho", async ({ page }) => {
+  await register(page, "bistro-pdf", "Bistrô PDF");
+  await page.getByText("Extrair cardápio de PDF", { exact: true }).click();
+  await page.getByLabel("PDF com texto selecionável").setInputFiles({
+    name: "menu.pdf", mimeType: "application/pdf", buffer: textMenuPdf(),
+  });
+  const review = page.getByLabel("Texto para revisão");
+  await expect(review).toHaveValue("Pizza da Casa R$ 39,90");
+  await review.fill("Pizza da Casa R$ 42,90\nPIZZA DA CASA 41,00\nBebidas");
+  await expect(page.getByText(/2 linhas sem preço reconhecido/)).toBeVisible();
+  await page.getByRole("button", { name: "Preparar 1 itens para validação" }).click();
+  await page.getByRole("button", { name: "Validar CSV" }).click();
+  await expect(page.getByText("42,90", { exact: false }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Importar rascunhos" }).click();
+  await expect(page.getByText("Pizza da Casa · Não publicado")).toBeVisible();
+});
+
+test("imprime comanda térmica do pedido pago e protege o documento entre restaurantes", async ({ page, browser }) => {
+  await register(page, "bistro-comanda", "Bistrô Comanda");
+  const orderId = randomUUID();
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    const tenant = (await client.query("select id from tenants where slug = $1", ["bistro-comanda"])).rows[0].id;
+    const product = (await client.query("insert into products(tenant_id, name, description, price_cents) values ($1, 'Risoto', '', 4200) returning id", [tenant])).rows[0].id;
+    await client.query(`insert into orders(id, tenant_id, number, idempotency_key, request_hash, subtotal_cents,
+      financial_status, operational_status, expires_at)
+      values ($1, $2, 42, $3, 'fixture-comanda', 4200, 'approved', 'confirmed', now() + interval '1 hour')`,
+    [orderId, tenant, randomUUID()]);
+    await client.query(`insert into order_items(tenant_id, order_id, product_id, product_name, notes, unit_price_cents, quantity)
+      values ($1, $2, $3, 'Risoto', 'Sem queijo', 4200, 1)`, [tenant, orderId, product]);
+  } finally {
+    await client.end();
+  }
+
+  await page.getByRole("link", { name: "Painel da cozinha" }).click();
+  await page.getByRole("link", { name: "Imprimir comanda" }).click();
+  const ticket = page.getByRole("article", { name: "Comanda de 80 mm" });
+  await expect(ticket).toContainText("Risoto");
+  await expect(ticket).toContainText("Sem queijo");
+  await expect(ticket).toContainText("Documento não fiscal");
+  await page.getByRole("link", { name: "58 mm" }).click();
+  await expect(page.getByRole("article", { name: "Comanda de 58 mm" })).toBeVisible();
+  const pdf = await page.pdf();
+  expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+
+  const other = await browser.newPage();
+  try {
+    await register(other, "bistro-outra-comanda", "Outro Bistrô");
+    const response = await other.request.get(new URL(`/painel/bistro-outra-comanda/cozinha/comanda/${orderId}`, page.url()).href);
+    expect(response.status()).toBe(404);
+  } finally { await other.close(); }
 });
