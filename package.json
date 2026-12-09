@@ -29,7 +29,8 @@
     "db:runtime-role": "tsx scripts/homologation-runtime-role.ts",
     "worker:homologacao:dry-run": "wrangler deploy --config wrangler.homologacao.jsonc --dry-run",
     "worker:homologacao:segredos": "tsx scripts/homologation-worker-secrets.ts",
-    "db:runtime-role:check": "tsx scripts/homologation-runtime-role.ts --check"
+    "db:runtime-role:check": "tsx scripts/homologation-runtime-role.ts --check",
+    "test:homologacao": "playwright test --config playwright.homologacao.config.ts"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",
