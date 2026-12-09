@@ -273,3 +273,30 @@ test("registra e revoga agente local de impressão", async ({ page }) => {
   await expect(page.getByText(/Revogada/)).toBeVisible();
   expect((await poll()).status()).toBe(401);
 });
+
+test("registra ingrediente e compra e usa a ficha no simulador", async ({ page }) => {
+  await register(page, "bistro-ficha", "Bistrô Ficha");
+  await page.getByLabel("Nome", { exact: true }).fill("Café coado");
+  await page.getByLabel("Preço em reais").fill("8,50");
+  await page.getByRole("button", { name: "Cadastrar produto" }).click();
+  await expect(page.getByText("Produto cadastrado.", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Estoque e fichas" }).click();
+  await page.getByLabel("Nome do ingrediente").fill("Café em grão");
+  await page.getByLabel("Estoque mínimo na unidade escolhida").fill("500");
+  await page.getByRole("button", { name: "Cadastrar ingrediente" }).click();
+  await expect(page.getByText("Abaixo do mínimo")).toBeVisible();
+  const movement = page.getByRole("heading", { name: "Movimento de ingrediente" }).locator("..");
+  await movement.getByLabel("Quantidade").fill("1000");
+  await movement.getByLabel("Custo total da compra em reais").fill("60,00");
+  await movement.getByRole("button", { name: "Registrar movimento" }).click();
+  await expect(page.getByText("Abaixo do mínimo")).toHaveCount(0);
+  const recipe = page.getByRole("heading", { name: "Ficha técnica do produto" }).locator("..");
+  await recipe.getByLabel("Rendimento em porções").fill("2");
+  await recipe.getByLabel("Quantidade").fill("50");
+  await recipe.getByRole("button", { name: "Salvar ficha técnica" }).click();
+  await page.getByText(/Café coado · 2 porções/).click();
+  await page.getByRole("link", { name: "Simular margem com esta ficha" }).click();
+  await expect(page.getByLabel("Custo total da receita")).toHaveValue("3,00");
+  await expect(page.getByLabel("Porções por receita")).toHaveValue("2");
+  await expect(page.getByLabel("Preço de venda")).toHaveValue("8,50");
+});

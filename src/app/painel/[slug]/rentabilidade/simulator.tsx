@@ -14,7 +14,12 @@ const rates = [
   ["paymentBps", "Taxa de pagamento (%)"], ["taxBps", "Imposto (%)"], ["commissionBps", "Comissão (%)"],
 ] as const;
 
-export function ProfitSimulator() {
+function inputAmount(cents?: number) {
+  return cents === undefined ? "" : (cents / 100).toFixed(2).replace(".", ",");
+}
+
+export function ProfitSimulator({ priceCents, recipeCents, portions }: { priceCents?: number; recipeCents?: number; portions?: number }) {
+  const initial = { priceCents: inputAmount(priceCents), recipeCents: inputAmount(recipeCents) };
   const [result, setResult] = useState<ReturnType<typeof simulateContribution>>();
   const [invalid, setInvalid] = useState(false);
 
@@ -35,8 +40,8 @@ export function ProfitSimulator() {
   return <form className="form" onSubmit={calculate} onInput={() => { setResult(undefined); setInvalid(false); }}>
     <p>Informe os valores em reais. Digite zero somente para custos que realmente não se aplicam.</p>
     <div className="menu-grid">
-      {amounts.map(([key, label]) => <label key={key}>{label}<input name={key} required inputMode="decimal" maxLength={8} /></label>)}
-      <label>Porções por receita<input name="portions" type="number" min={1} max={100000} step={1} required /></label>
+      {amounts.map(([key, label]) => <label key={key}>{label}<input name={key} defaultValue={key in initial ? initial[key as keyof typeof initial] : undefined} required inputMode="decimal" maxLength={8} /></label>)}
+      <label>Porções por receita<input name="portions" type="number" min={1} max={100000} step={1} defaultValue={portions} required /></label>
       {rates.map(([key, label]) => <label key={key}>{label}<input name={key} required inputMode="decimal" maxLength={5} /></label>)}
     </div>
     <button className="button">Calcular margem</button>

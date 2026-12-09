@@ -391,3 +391,61 @@ export const printJobs = pgTable("print_jobs", {
   index("print_job_poll").on(table.deviceId, table.status, table.availableAt),
   check("print_job_status", sql`${table.status} in ('pending', 'leased', 'sent', 'failed', 'uncertain')`),
 ]);
+
+export const ingredients = pgTable("ingredients", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id),
+  name: text().notNull(),
+  unit: text().$type<"g" | "ml" | "un">().notNull(),
+  balance: integer().notNull().default(0),
+  minimum: integer().notNull().default(0),
+  costCents: integer(),
+  costQuantity: integer(),
+}, (table) => [
+  unique("ingredient_tenant_id").on(table.tenantId, table.id),
+  unique("ingredient_name_tenant").on(table.tenantId, table.name),
+  check("ingredient_nonnegative", sql`${table.balance} >= 0 and ${table.minimum} >= 0`),
+  check("ingredient_unit_allowed", sql`${table.unit} in ('g', 'ml', 'un')`),
+  check("ingredient_cost_complete", sql`(${table.costCents} is null and ${table.costQuantity} is null)
+    or (${table.costCents} is not null and ${table.costCents} >= 0 and ${table.costQuantity} is not null and ${table.costQuantity} > 0)`),
+]);
+
+export const ingredientMovements = pgTable("ingredient_movements", {
+  tenantId: uuid().notNull(),
+  requestId: uuid().notNull(),
+  ingredientId: uuid().notNull(),
+  actorId: uuid().notNull().references(() => users.id),
+  kind: text().$type<"purchase" | "consumption" | "waste">().notNull(),
+  quantity: integer().notNull(),
+  costCents: integer(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.requestId] }),
+  foreignKey({ columns: [table.tenantId, table.ingredientId], foreignColumns: [ingredients.tenantId, ingredients.id] }),
+  index("ingredient_movements_history").on(table.tenantId, table.createdAt),
+  check("ingredient_movement_valid", sql`${table.quantity} > 0 and (
+    (${table.kind} = 'purchase' and ${table.costCents} is not null and ${table.costCents} >= 0)
+    or (${table.kind} in ('consumption', 'waste') and ${table.costCents} is null))`),
+]);
+
+export const recipes = pgTable("recipes", {
+  tenantId: uuid().notNull(),
+  productId: uuid().notNull(),
+  portions: integer().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.productId] }),
+  foreignKey({ columns: [table.tenantId, table.productId], foreignColumns: [products.tenantId, products.id] }).onDelete("cascade"),
+  check("recipe_portions_positive", sql`${table.portions} > 0`),
+]);
+
+export const recipeIngredients = pgTable("recipe_ingredients", {
+  tenantId: uuid().notNull(),
+  productId: uuid().notNull(),
+  ingredientId: uuid().notNull(),
+  quantity: integer().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.productId, table.ingredientId] }),
+  foreignKey({ columns: [table.tenantId, table.productId], foreignColumns: [recipes.tenantId, recipes.productId] }).onDelete("cascade"),
+  foreignKey({ columns: [table.tenantId, table.ingredientId], foreignColumns: [ingredients.tenantId, ingredients.id] }),
+  check("recipe_ingredient_quantity_positive", sql`${table.quantity} > 0`),
+]);

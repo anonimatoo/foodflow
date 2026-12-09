@@ -386,3 +386,29 @@ it("gerencia a equipe por restaurante sem remover proprietários e sem duplicar 
   const history = await db().select({ action: financialAudit.action }).from(financialAudit).where(eq(financialAudit.actorId, owner));
   expect(history.map(({ action }) => action).sort()).toEqual(["access.team_removed", "access.team_role.kitchen"]);
 });
+
+it("isola fichas e movimentos e impede consumo concorrente acima do saldo", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const { moveIngredient, saveRecipeLine } = await import("../src/lib/ingredient-stock");
+  const { ingredients, ingredientMovements } = await import("../src/lib/schema");
+  const first = { ...restaurant, slug: "estoque-a", email: "estoque-a@example.test" };
+  const second = { ...restaurant, slug: "estoque-b", email: "estoque-b@example.test" };
+  const owner = await createRestaurant(first);
+  const outsider = await createRestaurant(second);
+  const a = (await restaurantAccess(owner, first.slug))!.tenant.id;
+  const b = (await restaurantAccess(outsider, second.slug))!.tenant.id;
+  const [ingredient] = await db().insert(ingredients).values({ tenantId: a, name: "Café", unit: "g" }).returning();
+  const [product] = await db().insert(products).values({ tenantId: a, name: "Bebida", description: "", priceCents: 1000 }).returning();
+  const purchase = { requestId: randomUUID(), ingredientId: ingredient.id, quantity: 1000, kind: "purchase", costCents: 200 } as const;
+  expect(await moveIngredient(b, outsider, purchase)).toBe("unavailable");
+  expect(await moveIngredient(a, owner, purchase)).toBe("recorded");
+  expect(await moveIngredient(a, owner, purchase)).toBe("duplicate");
+  const consumption = () => moveIngredient(a, owner, { ...purchase, requestId: randomUUID(), quantity: 750, kind: "consumption", costCents: null });
+  expect((await Promise.all([consumption(), consumption()])).sort()).toEqual(["balance", "recorded"]);
+  const [updated] = await db().select().from(ingredients).where(eq(ingredients.id, ingredient.id));
+  expect(updated.balance).toBe(250);
+  expect(await db().select().from(ingredientMovements).where(eq(ingredientMovements.tenantId, a))).toHaveLength(2);
+  const line = { productId: product.id, ingredientId: ingredient.id, portions: 2, quantity: 200 };
+  expect(await saveRecipeLine(b, line)).toBe(false);
+  expect(await saveRecipeLine(a, line)).toBe(true);
+});

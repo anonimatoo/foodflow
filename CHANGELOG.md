@@ -61,3 +61,5 @@
 
 - Simulador de margem de contribuição com custo por porção, embalagem, desconto, taxas, impostos e comissão informados.
 - Central de impressão com agente ESC/POS local, registro por setor, fila persistente, retentativas, controle de duplicidade, histórico e reimpressão pelo proprietário.
+- Diagnóstico de homologação com estados redigidos, verificação remota de leitura opcional e bloqueio explícito do endpoint Neon conhecido de produção.
+- Estoque de ingredientes com mínimo, compras, saídas por consumo ou desperdício e histórico. Fichas por produto e cálculo por porção pelo último custo informado.
