@@ -58,3 +58,6 @@
 - Preflight de token e permissões de leitura Cloudflare para o executor de homologação.
 - Primeira visão do Financial Guard no painel de pagamentos, com evidências de confirmação incompleta ou pedido bloqueado para a cozinha.
 - Indicador de atraso na cozinha e ordenação opcional pela maior demora em relação à meta de preparo registrada.
+
+- Simulador de margem de contribuição com custo por porção, embalagem, desconto, taxas, impostos e comissão informados.
+- Central de impressão com agente ESC/POS local, registro por setor, fila persistente, retentativas, controle de duplicidade, histórico e reimpressão pelo proprietário.

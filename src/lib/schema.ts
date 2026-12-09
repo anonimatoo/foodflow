@@ -354,3 +354,40 @@ export const platformOperatingCosts = pgTable("platform_operating_costs", {
   check("platform_operating_cost_positive", sql`${table.amountCents} > 0`),
   index("platform_operating_cost_created").on(table.createdAt),
 ]);
+
+export const printDevices = pgTable("print_devices", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id),
+  name: text().notNull(),
+  sector: text().notNull(),
+  width: integer().$type<58 | 80>().notNull(),
+  tokenHash: text().notNull().unique(),
+  active: boolean().notNull().default(true),
+  automatic: boolean().notNull().default(false),
+  lastSeenAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  unique("print_device_tenant_id").on(table.tenantId, table.id),
+  check("print_device_width", sql`${table.width} in (58, 80)`),
+]);
+
+export const printJobs = pgTable("print_jobs", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull(),
+  orderId: uuid().notNull(),
+  deviceId: uuid().notNull(),
+  requestedBy: uuid().references(() => users.id),
+  requestKey: text().notNull(),
+  status: text().$type<"pending" | "leased" | "sent" | "failed" | "uncertain">().notNull().default("pending"),
+  attempts: integer().notNull().default(0),
+  availableAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  lease: uuid(),
+  leaseUntil: timestamp({ withTimezone: true }),
+  result: text(),
+}, (table) => [
+  foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
+  foreignKey({ columns: [table.tenantId, table.deviceId], foreignColumns: [printDevices.tenantId, printDevices.id] }),
+  unique("print_job_once").on(table.tenantId, table.orderId, table.deviceId, table.requestKey),
+  index("print_job_poll").on(table.deviceId, table.status, table.availableAt),
+  check("print_job_status", sql`${table.status} in ('pending', 'leased', 'sent', 'failed', 'uncertain')`),
+]);

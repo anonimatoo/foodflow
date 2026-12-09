@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, Payment, PaymentRefund, User } from "mercadopago";
 import { z } from "zod";
 import { mercadoPagoEndpoints } from "../app-origin";
+import { queueAutomaticPrint } from "../print-queue";
 import { db } from "../db";
 import { financialAudit, orderItems, orderPayments, orders, paymentIntegrations, products } from "../schema";
 import { sandboxSplitEligible } from "./split";
@@ -143,6 +144,7 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
       financialStatus: status,
       operationalStatus: release ? "confirmed" : order.operationalStatus,
     }).where(eq(orders.id, order.id));
+    if (release) await queueAutomaticPrint(tx, order.tenantId, order.id);
     if (order.financialStatus !== status || awaitingFee) {
       await tx.insert(financialAudit).values({
         tenantId: order.tenantId, reference: order.id,

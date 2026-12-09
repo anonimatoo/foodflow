@@ -186,11 +186,16 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   const { createUnpaidOrder } = await import("../src/lib/orders");
   const { applyPaymentEvidence } = await import("../src/lib/mercado-pago/payments");
   const { listFinancialReview } = await import("../src/lib/financial-guard");
+  const { pairPrintDevice, findPrintDevice, claimPrintJob, finishPrintJob, queueReprint } = await import("../src/lib/print-queue");
   const { kitchenTicket } = await import("../src/lib/print-tickets");
   const { advanceKitchenOrder, kitchenOrders } = await import("../src/lib/kitchen");
-  const { orderItems, orders, tenantSettings } = await import("../src/lib/schema");
+  const { orderItems, orders, printJobs, tenantSettings } = await import("../src/lib/schema");
   const owner = await createRestaurant({ ...restaurant, slug: "bistro-financeiro", email: "fin@example.test" });
   const tenant = (await restaurantAccess(owner, "bistro-financeiro"))!.tenant.id;
+  const token = await pairPrintDevice(tenant, { name: "Térmica", sector: "Cozinha", width: 58, automatic: true });
+  const device = (await findPrintDevice(`Bearer ${token}`))!;
+  expect(device.tokenHash).not.toBe(token);
+  expect(await findPrintDevice("Bearer invalid")).toBeUndefined();
   const [product] = await db().insert(products).values({
     tenantId: tenant, name: "Hambúrguer", description: "Pão e queijo", priceCents: 2200, stock: 2,
   }).returning();
@@ -205,6 +210,7 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(order).toMatchObject({ totalCents: 4900, financialStatus: "awaiting_payment" });
   expect(await createUnpaidOrder(tenant, { ...input, key: randomUUID() }, "65432")).toEqual({ error: "invalid_cart" });
   expect(await kitchenOrders(tenant, "owner")).toEqual([]);
+  expect(await claimPrintJob(device)).toBeUndefined();
   expect(await kitchenTicket(tenant, order!.id, "kitchen")).toBeUndefined();
   expect(await listFinancialReview(tenant)).toEqual([]);
   await expect(db().update(orders).set({ totalCents: 123 }).where(eq(orders.id, order!.id))).rejects.toThrow();
@@ -225,6 +231,28 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(inventory.stock).toBe(0);
   expect(await kitchenOrders(tenant, "owner")).toMatchObject([{ id: order!.id, state: "confirmed", items: [{ notes: "Sem molho" }] }]);
   expect(await kitchenOrders(randomUUID(), "owner")).toEqual([]);
+  const claims = (await Promise.all([claimPrintJob(device), claimPrintJob(device)])).filter((job) => job !== undefined);
+  expect(claims).toHaveLength(1);
+  const job = claims[0]!;
+  expect(job.ticket.items[0].name).toBe("Hambúrguer");
+  expect(await finishPrintJob(device, job.id, randomUUID(), "sent")).toBe(false);
+  expect(await finishPrintJob(device, job.id, job.lease, "sent")).toBe(true);
+  expect(await finishPrintJob(device, job.id, job.lease, "sent")).toBe(false);
+  expect(await claimPrintJob(device)).toBeUndefined();
+  const key = randomUUID();
+  expect(await queueReprint(randomUUID(), order!.id, device.id, owner, key)).toBe(false);
+  expect(await queueReprint(tenant, order!.id, device.id, owner, key)).toBe(true);
+  expect(await queueReprint(tenant, order!.id, device.id, owner, key)).toBe(true);
+  const retry = (await claimPrintJob(device))!;
+  expect(await finishPrintJob(device, retry.id, retry.lease, "offline")).toBe(true);
+  expect(await claimPrintJob(device)).toBeUndefined();
+  await db().update(printJobs).set({ availableAt: new Date(0) }).where(eq(printJobs.id, retry.id));
+  const next = (await claimPrintJob(device))!;
+  await db().update(printJobs).set({ leaseUntil: new Date(0) }).where(eq(printJobs.id, next.id));
+  expect(await claimPrintJob(device)).toBeUndefined();
+  expect(await finishPrintJob(device, next.id, next.lease, "sent")).toBe(false);
+  const history = await db().select({ status: printJobs.status }).from(printJobs).where(eq(printJobs.tenantId, tenant));
+  expect(history.map(({ status }) => status).sort()).toEqual(["sent", "uncertain"]);
   expect(await kitchenTicket(randomUUID(), order!.id, "kitchen")).toBeUndefined();
   expect(await kitchenTicket(tenant, order!.id, "cashier")).toBeUndefined();
   expect(await kitchenTicket(tenant, order!.id, "driver")).toBeUndefined();

@@ -243,3 +243,33 @@ test("imprime comanda térmica do pedido pago e protege o documento entre restau
     expect(response.status()).toBe(404);
   } finally { await other.close(); }
 });
+
+test("simula margem de contribuição com os custos informados", async ({ page }) => {
+  await register(page, "bistro-margem", "Bistrô Margem");
+  await page.getByRole("link", { name: "Rentabilidade" }).click();
+  for (const [label, value] of [
+    ["Preço de venda", "15,00"], ["Desconto em reais", "1,00"], ["Custo total da receita", "10,01"],
+    ["Embalagem por unidade", "2"], ["Taxas fixas por unidade", "0,50"], ["Porções por receita", "3"],
+    ["Taxa de pagamento (%)", "2,5"], ["Imposto (%)", "5"], ["Comissão (%)", "12,5"],
+  ]) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByRole("button", { name: "Calcular margem" }).click();
+  await expect(page.getByRole("status", { name: "Resultado da simulação" })).toContainText("5,36");
+  await expect(page.getByRole("status", { name: "Resultado da simulação" })).toContainText("8,30");
+});
+
+test("registra e revoga agente local de impressão", async ({ page }) => {
+  await register(page, "bistro-agente", "Bistrô Agente");
+  await page.getByRole("link", { name: "Impressão", exact: true }).click();
+  await page.getByLabel("Nome da impressora").fill("Térmica");
+  await page.getByLabel("Setor", { exact: true }).fill("Cozinha");
+  await page.getByLabel("Encaminhar automaticamente cada novo pedido aprovado").check();
+  await page.getByRole("button", { name: "Registrar impressora" }).click();
+  await expect(page.getByRole("status")).toHaveText("Impressora registrada.");
+  const token = await page.getByLabel(/Chave do agente/).inputValue();
+  const agent = new URL("/api/print-agent?action=claim", page.url()).href;
+  const poll = () => page.request.post(agent, { headers: { Authorization: `Bearer ${token}` } });
+  expect((await poll()).status()).toBe(204);
+  await page.getByRole("button", { name: "Revogar acesso" }).click();
+  await expect(page.getByText(/Revogada/)).toBeVisible();
+  expect((await poll()).status()).toBe(401);
+});
