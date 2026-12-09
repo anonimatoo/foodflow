@@ -46,7 +46,7 @@ O recurso exige `MP_ENABLE_TEST_SUBSCRIPTIONS=true`, `MP_TEST_BILLING_ACCESS_TOK
 
 ## Webhooks e callback na Vercel
 
-Obtenha a origem da implantação efetiva conforme [Homologação Vercel](VERCEL.md). No painel Mercado Pago, selecione a aplicação existente e a edição de **Webhooks em modo de teste**. Depois de validar a URL real, substitua o destino antigo pelo endereço HTTPS com a rota `/api/mercado-pago/webhook`. Registre no OAuth o endereço da mesma origem com `/api/mercado-pago/callback`. Configure `MP_WEBHOOK_SECRET` com a assinatura hexadecimal de 64 caracteres pelo gerenciador.
+Obtenha a origem verificada do [Worker de homologação](DEPLOYMENT.md) ou da [Vercel](VERCEL.md). No painel Mercado Pago, selecione a aplicação existente e a edição de **Webhooks em modo de teste**. Depois de validar a URL real, substitua o destino antigo pelo endereço HTTPS com a rota `/api/mercado-pago/webhook`. Registre no OAuth o endereço da mesma origem com `/api/mercado-pago/callback`. Configure `MP_WEBHOOK_SECRET` com a assinatura hexadecimal de 64 caracteres pelo gerenciador.
 
 O checkout usa a API **Payments**, não a API Orders. Selecione **Pagamentos (legacy)**. Planos e assinaturas são conciliados por consulta PreApproval e não exigem habilitar seu tópico agora. Vinculação de aplicações, contestações, alertas de fraude, reclamações e autorização de split permanecem desabilitados como tópicos. A consulta autenticada de pagamentos pode reconhecer contestação quando o status é retornado pela API. Isso não equivale a tratar as notificações específicas de contestação.
 

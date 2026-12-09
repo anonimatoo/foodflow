@@ -2,7 +2,7 @@
 
 O GitHub usa `main` para código de produção, `homologacao` para validação e branches `feature/*` para desenvolvimento. O CI roda sem publicar serviços.
 
-A Vercel é a hospedagem inicial. Consulte [Homologação na Vercel](VERCEL.md) para plano, endereço, Preview e Mercado Pago. O adapter Cloudflare abaixo permanece como opção já exercitada em ambiente local.
+Cloudflare Workers Free é a primeira opção para homologação. Consulte [Homologação na Vercel](VERCEL.md) para a alternativa futura.
 
 ## Preflight de custo zero
 
@@ -29,6 +29,12 @@ Para homologação remota autorizada:
 - [OpenNext para Cloudflare](https://opennext.js.org/cloudflare)
 
 A verificação local do pacote Worker mede o tamanho com `wrangler deploy --dry-run`, sem envio de código. O limite publicado é de 64 MiB sem compressão. O Workers Free publica 100 mil requisições diárias e 10 ms de CPU por requisição HTTP. Meça também cadastro, login, montagem de checkout e webhook no ambiente remoto antes de escolher a infraestrutura. Build e execução local não medem a CPU faturada pela conta remota.
+
+## Autenticação Cloudflare e GitHub
+
+Disponibilize `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` no executor. Use o token limitado à conta autorizada, com leitura da conta e acesso a Workers Scripts e Hyperdrive. Execute `npm run cloudflare:preflight` e `npx wrangler whoami`. O preflight consulta a validade do token e a leitura dos recursos. Confirme o plano e os escopos de escrita no painel antes de publicar. Nunca grave o token no Worker.
+
+Um HTTP 403 com “Resource not accessible by integration” ao criar o ambiente GitHub indica que a credencial da integração não pode executar a operação. A implantação manual autorizada com o gerenciador de segredos continua disponível. As permissões e a visibilidade do GitHub não precisam ser modificadas para esse caminho.
 
 ## Verificação remota e cron
 

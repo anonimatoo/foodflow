@@ -23,7 +23,8 @@
     "db:connect": "tsx scripts/migrate.ts --connect-only",
     "cloudflare:verify": "tsx scripts/cloudflare-verify.ts",
     "mp:verify": "tsx scripts/mercado-pago-verify.ts",
-    "vercel:verify": "tsx scripts/vercel-verify.ts"
+    "vercel:verify": "tsx scripts/vercel-verify.ts",
+    "cloudflare:preflight": "tsx scripts/cloudflare-preflight.ts"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",
