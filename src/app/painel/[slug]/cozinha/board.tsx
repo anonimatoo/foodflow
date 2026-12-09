@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { kitchenOrders } from "@/lib/kitchen";
 import { advanceOrder } from "./actions";
@@ -11,7 +12,7 @@ const statuses = {
 };
 const clock = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
-export function KitchenBoard({ slug, orders }: { slug: string; orders: KitchenOrder[] }) {
+export function KitchenBoard({ slug, orders, canPrint }: { slug: string; orders: KitchenOrder[]; canPrint: boolean }) {
   const router = useRouter();
   const [now, setNow] = useState(0);
   const audio = useRef<AudioContext | null>(null);
@@ -69,13 +70,13 @@ export function KitchenBoard({ slug, orders }: { slug: string; orders: KitchenOr
         <ul className="product-list">{order.items.map((item) => <li key={item.id}>
           <div><strong>{item.quantity} × {item.productName}</strong>{item.options.map(({ group, label }) => <p key={`${group}-${label}`}>{group}: {label}</p>)}{item.comboItems.map((name, index) => <p key={index}>Inclui: {name}</p>)}{item.notes && <p>{item.notes}</p>}</div>
         </li>)}</ul>
-        <TicketActions slug={slug} order={order} />
+        <TicketActions slug={slug} order={order} canPrint={canPrint} />
       </li>)}
     </ul>}
   </>;
 }
 
-function TicketActions({ slug, order }: { slug: string; order: KitchenOrder }) {
+function TicketActions({ slug, order, canPrint }: { slug: string; order: KitchenOrder; canPrint: boolean }) {
   const [state, action, pending] = useActionState(advanceOrder.bind(null, slug), {});
   const next = order.state === "confirmed" ? "Iniciar preparo" : order.state === "preparing" ? "Marcar pronto"
     : order.state === "ready" && order.modality === "delivery" ? "Despachar entrega" : "Concluir pedido";
@@ -85,11 +86,7 @@ function TicketActions({ slug, order }: { slug: string; order: KitchenOrder }) {
     {state.message && <p role="status">{state.message}</p>}
     <div className="actions">
       <button className="button" disabled={pending}>{next}</button>
-      <button type="button" className="button secondary" onClick={(event) => {
-        const ticket = event.currentTarget.closest(".kitchen-ticket");
-        ticket?.classList.add("print-ticket");
-        try { window.print(); } finally { ticket?.classList.remove("print-ticket"); }
-      }}>Imprimir comanda</button>
+      {canPrint && <Link className="button secondary" href={`/painel/${slug}/cozinha/comanda/${order.id}`}>Imprimir comanda</Link>}
     </div>
   </form>;
 }

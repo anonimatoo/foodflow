@@ -72,9 +72,16 @@ input[type="color"] { min-height: 44px; }
 .quote-item { display: flex; align-items: flex-start; gap: .7rem; min-width: 0; }
 .quote-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
 .store-service { margin-block: .6rem; }
+.print-document { display: grid; justify-items: start; gap: 1rem; }
+.thermal-ticket { width: 100%; padding: 2mm; color: #111; background: #fff; overflow-wrap: anywhere; font: 11pt/1.25 system-ui, sans-serif; }
+.thermal-ticket-58 { max-width: 52mm; }
+.thermal-ticket-80 { max-width: 72mm; }
+.thermal-ticket h1 { font-size: 14pt; margin: .5em 0; }
+.thermal-ticket ul { list-style: none; padding: 0; margin: .5em 0; }
+.thermal-ticket li { border-top: 1px dashed #777; padding: .4em 0; break-inside: avoid; }
+.thermal-ticket img { max-width: 100%; height: auto; }
 @media print {
-  body:has(.print-ticket) .no-print, body:has(.print-ticket) .kitchen-ticket:not(.print-ticket) { display: none; }
-  body:has(.print-ticket) :is(header, .menu > h1, .menu > a) { display: none; }
-  body:has(.print-ticket) .menu-grid { display: block; }
-  .print-ticket { box-shadow: none; border: 0; }
+  body:has(.print-document) :is(header, .no-print) { display: none; }
+  body:has(.print-document) :is(main, .print-document) { display: block; margin: 0; padding: 0; }
+  .thermal-ticket { print-color-adjust: economy; }
 }

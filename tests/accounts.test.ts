@@ -185,6 +185,8 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   const { randomUUID } = await import("node:crypto");
   const { createUnpaidOrder } = await import("../src/lib/orders");
   const { applyPaymentEvidence } = await import("../src/lib/mercado-pago/payments");
+  const { listFinancialReview } = await import("../src/lib/financial-guard");
+  const { kitchenTicket } = await import("../src/lib/print-tickets");
   const { advanceKitchenOrder, kitchenOrders } = await import("../src/lib/kitchen");
   const { orderItems, orders, tenantSettings } = await import("../src/lib/schema");
   const owner = await createRestaurant({ ...restaurant, slug: "bistro-financeiro", email: "fin@example.test" });
@@ -203,6 +205,8 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(order).toMatchObject({ totalCents: 4900, financialStatus: "awaiting_payment" });
   expect(await createUnpaidOrder(tenant, { ...input, key: randomUUID() }, "65432")).toEqual({ error: "invalid_cart" });
   expect(await kitchenOrders(tenant, "owner")).toEqual([]);
+  expect(await kitchenTicket(tenant, order!.id, "kitchen")).toBeUndefined();
+  expect(await listFinancialReview(tenant)).toEqual([]);
   await expect(db().update(orders).set({ totalCents: 123 }).where(eq(orders.id, order!.id))).rejects.toThrow();
   const [item] = await db().select().from(orderItems).where(eq(orderItems.orderId, order!.id));
   await expect(db().update(orderItems).set({ notes: "alterada" }).where(eq(orderItems.id, item.id))).rejects.toThrow();
@@ -221,10 +225,22 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(inventory.stock).toBe(0);
   expect(await kitchenOrders(tenant, "owner")).toMatchObject([{ id: order!.id, state: "confirmed", items: [{ notes: "Sem molho" }] }]);
   expect(await kitchenOrders(randomUUID(), "owner")).toEqual([]);
+  expect(await kitchenTicket(randomUUID(), order!.id, "kitchen")).toBeUndefined();
+  expect(await kitchenTicket(tenant, order!.id, "cashier")).toBeUndefined();
+  expect(await kitchenTicket(tenant, order!.id, "driver")).toBeUndefined();
+  expect(await kitchenTicket(tenant, order!.id, "kitchen")).toMatchObject({
+    modality: "delivery", address: null, items: [{ name: "Hambúrguer", notes: "Sem molho" }],
+  });
   expect(await advanceKitchenOrder(randomUUID(), order!.id, "confirmed", "owner")).toBe(false);
   expect(await advanceKitchenOrder(tenant, order!.id, "confirmed", "driver")).toBe(false);
   expect(await advanceKitchenOrder(tenant, order!.id, "confirmed", "kitchen")).toBe(true);
   expect(await advanceKitchenOrder(tenant, order!.id, "confirmed", "kitchen")).toBe(false);
+  expect(await listFinancialReview(tenant)).toEqual([]);
+  await db().update(orders).set({ operationalStatus: "awaiting_payment" }).where(eq(orders.id, order!.id));
+  expect(await listFinancialReview(tenant)).toMatchObject([{ number: order!.number, providerPaymentId: "8976",
+    reasons: ["Pagamento aprovado no FoodFlow e pedido ainda aguardando liberação."],
+  }]);
+  expect(await listFinancialReview(randomUUID())).toEqual([]);
 });
 
 it("mantém o orçamento de mensagens fechado por padrão e reserva limite sem duplicar eventos", async () => {

@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { appOrigin } from "@/lib/app-origin";
 import { restaurantAccess } from "@/lib/access";
 import { db } from "@/lib/db";
+import { listFinancialReview } from "@/lib/financial-guard";
 import { formatPrice } from "@/lib/money";
 import { orderPayments, orders } from "@/lib/schema";
 import { requireUser } from "@/lib/session";
@@ -33,14 +34,22 @@ export default async function Payments({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const access = await restaurantAccess(await requireUser(), slug);
   if (access?.role !== "owner") notFound();
-  const list = await db().select({
+  const [list, review] = await Promise.all([db().select({
     id: orders.id, number: orders.number, financialStatus: orders.financialStatus, operationalStatus: orders.operationalStatus,
     checkout: orders.checkout, expiresAt: orders.expiresAt, total: orders.totalCents, providerId: orderPayments.providerPaymentId, method: orderPayments.method, commission: orderPayments.commissionCents, providerFee: orderPayments.providerFeeCents, providerNet: orderPayments.providerNetCents,
   }).from(orders).innerJoin(orderPayments, and(eq(orderPayments.orderId, orders.id), eq(orderPayments.tenantId, orders.tenantId)))
-    .where(eq(orders.tenantId, access.tenant.id)).orderBy(desc(orders.number)).limit(50);
+    .where(eq(orders.tenantId, access.tenant.id)).orderBy(desc(orders.number)).limit(50), listFinancialReview(access.tenant.id)]);
   return <section className="menu">
     <Link href={`/painel/${slug}`}>Voltar ao painel</Link>
     <h1>Pagamentos de teste</h1>
+    <details className="panel">
+      <summary>Pagamentos que exigem revisão {review.length > 0 && `(${review.length}${review.length === 50 ? "+" : ""})`}</summary>
+      {review.length ? <ul>{review.map((item) => <li key={item.id}>
+        <strong>Pedido #{item.number}{item.totalCents === null ? "" : ` · ${formatPrice(item.totalCents)}`}</strong>
+        <ul>{item.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        {item.providerPaymentId && <p>Identificador Mercado Pago: {item.providerPaymentId}</p>}
+      </li>)}</ul> : <p>Nenhum pagamento aprovado com confirmação incompleta ou bloqueado para a cozinha.</p>}
+    </details>
     {!list.length && <p>Nenhum pagamento registrado.</p>}
     <ul className="menu-grid">{list.map((item) => { const reminder = reminderLink(item); return <li key={item.id} className="panel">
       <h2>Pedido #{item.number}</h2>

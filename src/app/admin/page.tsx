@@ -19,7 +19,7 @@ export default async function PlatformBilling() {
   ]);
   return <section className="menu"><h1>Administração FoodFlow Pro</h1>
     <section className="panel">
-      <div className="heading"><h2>Indicadores de homologação</h2><a href="/admin/relatorio.csv">Exportar CSV</a></div>
+      <div className="heading"><h2>Indicadores de homologação</h2><div className="actions"><a href="/admin/relatorio.csv">Exportar CSV</a><a href="/admin/relatorio">Imprimir ou salvar PDF</a></div></div>
       <dl className="menu-grid">{Object.entries(platformReportLabels).map(([key, label]) => <div key={key}>
         <dt>{label}</dt><dd>{key.endsWith("Cents") ? formatPrice(report[key as keyof typeof report]) : report[key as keyof typeof report]}</dd>
       </div>)}</dl>
