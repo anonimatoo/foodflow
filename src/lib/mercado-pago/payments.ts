@@ -1,10 +1,11 @@
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, Payment, PaymentRefund } from "mercadopago";
 import { z } from "zod";
 import { db } from "../db";
 import { orderItems, orderPayments, orders, paymentIntegrations, products } from "../schema";
+import { sandboxCommissionCents } from "./split";
 import { decryptSellerTokens } from "./encryption";
-import { sandboxOAuthSettings } from "./oauth";
+import { sandboxOAuthSettings, sandboxSellerConnection } from "./oauth";
 
 const tokenInput = z.object({ accessToken: z.string().startsWith("TEST-") });
 type Order = typeof orders.$inferSelect;
@@ -24,11 +25,9 @@ export function sandboxCardConfigured() {
 }
 
 export async function sellerConnection(tenantId: string) {
-  if (!sandboxPaymentsConfigured()) return;
-  const [connection] = await db().select().from(paymentIntegrations)
-    .where(and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox"),
-      gt(paymentIntegrations.expiresAt, new Date())));
-  return connection;
+  const settings = sandboxOAuthSettings();
+  if (!settings || !sandboxPaymentsConfigured()) return;
+  return sandboxSellerConnection(tenantId, settings);
 }
 
 function sellerClient(tenantId: string, encryptedTokens: string) {
@@ -66,6 +65,8 @@ const paymentResult = z.object({
   date_last_updated: z.iso.datetime({ offset: true }),
   date_approved: z.iso.datetime({ offset: true }).nullish(),
   status: z.enum(["approved", "pending", "in_process", "rejected", "cancelled", "refunded", "charged_back"]),
+  application_fee: z.number().finite().nonnegative().nullish(),
+  fee_details: z.array(z.object({ type: z.string().optional(), amount: z.number().finite().nonnegative().optional() })).optional(),
   point_of_interaction: z.object({ transaction_data: z.object({ qr_code: z.string().max(4096).optional() }).optional() }).optional(),
 });
 
@@ -93,6 +94,10 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
         String(evidence.collector_id) !== charge.sellerId || toCents(evidence.transaction_amount) !== order.totalCents ||
         (charge.providerPaymentId && charge.providerPaymentId !== id)) return false;
 
+    const reportedFee = evidence.application_fee ?? evidence.fee_details?.find((fee) => fee.type === "marketplace_fee" || fee.type === "application_fee")?.amount;
+    const awaitingFee = evidence.status === "approved" && (charge.commissionCents > 0 || reportedFee !== undefined)
+      && toCents(reportedFee ?? 0) !== charge.commissionCents;
+
     const updatedAt = new Date(evidence.date_last_updated);
     const accepted = evidence.status === "approved" && Boolean(evidence.date_approved);
     if (evidence.status === "approved" && !accepted) return false;
@@ -105,7 +110,7 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     if (final && (status === "awaiting_payment" || status === "processing" || status === "refused")) return true;
     if ((order.financialStatus === "refunded" || order.financialStatus === "disputed") && status === "approved") return true;
 
-    let release = accepted && order.operationalStatus === "awaiting_payment" &&
+    let release = accepted && !awaitingFee && order.operationalStatus === "awaiting_payment" &&
       new Date(evidence.date_approved!) <= order.expiresAt && new Date() < order.expiresAt;
     if (release) {
       const items = await tx.select({ productId: orderItems.productId, quantity: orderItems.quantity })
@@ -139,11 +144,13 @@ export async function openPix(order: Order, charge: Charge, seller: typeof payme
   if (!sandboxPixConfigured() || charge.method !== "pix" || !order.checkout || !order.totalCents || charge.sellerId !== seller.providerSellerId ||
       order.tenantId !== seller.tenantId || Date.now() >= order.expiresAt.getTime()) return false;
   if (charge.providerPaymentId) return true;
+  // An existing charge keeps its rate. A change in sandbox eligibility prevents new provider calls.
+  if (charge.commissionCents && sandboxCommissionCents(charge.sellerId, order.totalCents) === 0) return false;
   const notification = new URL("/api/mercado-pago/webhook", process.env.APP_URL);
   notification.searchParams.set("order", order.id);
   const payment = await new Payment(sellerClient(order.tenantId, seller.encryptedTokens)).create({
     body: {
-      transaction_amount: order.totalCents / 100, payment_method_id: "pix", description: `Pedido FoodFlow #${order.number}`,
+      transaction_amount: order.totalCents / 100, application_fee: charge.commissionCents ? charge.commissionCents / 100 : undefined, payment_method_id: "pix", description: `Pedido FoodFlow #${order.number}`,
       external_reference: order.id, notification_url: notification.href, date_of_expiration: order.expiresAt.toISOString(),
       payer: { email: order.checkout.email },
     },
@@ -175,11 +182,13 @@ export async function openCardPayment(order: Order, charge: Charge, seller: type
 
   const card = cardTokenInput.safeParse(input);
   if (!card.success) return false;
+  // An existing charge keeps its rate. A change in sandbox eligibility prevents new provider calls.
+  if (charge.commissionCents && sandboxCommissionCents(charge.sellerId, order.totalCents) === 0) return false;
   const notification = new URL("/api/mercado-pago/webhook", process.env.APP_URL);
   notification.searchParams.set("order", order.id);
   const payment = await new Payment(sellerClient(order.tenantId, seller.encryptedTokens)).create({
     body: {
-      transaction_amount: order.totalCents / 100, description: `Pedido FoodFlow #${order.number}`,
+      transaction_amount: order.totalCents / 100, application_fee: charge.commissionCents ? charge.commissionCents / 100 : undefined, description: `Pedido FoodFlow #${order.number}`,
       token: card.data.token, installments: card.data.installments, issuer_id: card.data.issuerId,
       payment_method_id: card.data.paymentMethodId, external_reference: order.id, notification_url: notification.href,
       payer: { email: order.checkout.email, identification: card.data.document },
@@ -212,4 +221,32 @@ export async function reverseSandboxPayment(order: Order, charge: Charge, operat
   });
   if (!refund.id) return false;
   return reconcilePayment(order, charge, charge.providerPaymentId);
+}
+
+export async function reconcileSandboxBatch(limit = 10) {
+  if (!sandboxPaymentsConfigured()) return { checked: 0, updated: 0 };
+  const candidates = await db().transaction(async (tx) => {
+    const due = await tx.select({ order: orders, charge: orderPayments }).from(orderPayments)
+      .innerJoin(orders, and(eq(orderPayments.orderId, orders.id), eq(orderPayments.tenantId, orders.tenantId)))
+      .where(and(
+        isNotNull(orderPayments.providerPaymentId), lte(orderPayments.reconcileAfter, new Date()),
+        inArray(orders.financialStatus, ["awaiting_payment", "processing", "approved", "partially_refunded"]),
+        gt(orders.createdAt, sql`now() - interval '7 days'`),
+      ))
+      .orderBy(orderPayments.reconcileAfter, orderPayments.orderId)
+      .limit(limit).for("update", { of: orderPayments, skipLocked: true });
+    for (const { order } of due) {
+      await tx.update(orderPayments).set({
+        reconcileAfter: new Date(Date.now() + (order.financialStatus === "approved" ? 3600_000 : 300_000)),
+      }).where(eq(orderPayments.orderId, order.id));
+    }
+    return due;
+  });
+  let updated = 0;
+  for (const { order, charge } of candidates) {
+    try {
+      if (await reconcilePayment(order, charge, charge.providerPaymentId!)) updated++;
+    } catch { /* The claim has a bounded retry window. */ }
+  }
+  return { checked: candidates.length, updated };
 }

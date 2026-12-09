@@ -123,4 +123,5 @@ export const checkoutGuest = z.object({
   modality: z.enum(["pickup", "delivery"]),
   address: z.string().trim().max(250),
   terms: z.literal("on"),
+  whatsappReminder: z.literal("on").optional(),
 }).refine((value) => value.modality === "pickup" || value.address.length >= 12);

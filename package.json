@@ -15,13 +15,18 @@
     "test": "vitest run",
     "test:e2e": "tsx tests/run-e2e.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "tsx scripts/migrate.ts",
     "build:worker": "opennextjs-cloudflare build",
-    "test:worker": "tsx tests/worker-smoke.ts"
+    "test:worker": "tsx tests/worker-smoke.ts",
+    "db:verify": "tsx scripts/migrate.ts --check",
+    "neon:inspect": "tsx scripts/neon.ts",
+    "db:connect": "tsx scripts/migrate.ts --connect-only",
+    "cloudflare:verify": "tsx scripts/cloudflare-verify.ts"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",
     "@opennextjs/cloudflare": "1.20.20",
+    "aws4fetch": "1.0.20",
     "csv-parse": "7.0.3",
     "csv-stringify": "6.9.0",
     "drizzle-orm": "0.45.4",

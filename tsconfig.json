@@ -35,6 +35,7 @@
     ".next/types/**/*.ts",
     "*.ts",
     "tests/**/*.ts",
+    "scripts/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [

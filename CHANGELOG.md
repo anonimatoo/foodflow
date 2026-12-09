@@ -22,3 +22,10 @@
 - Galeria opcional de imagens com WebP e miniaturas.
 - Base concorrente de orçamento e deduplicação de eventos para integração futura de mensagens.
 - Build OpenNext, configuração Hyperdrive e teste local de leitura do PostgreSQL em Workerd.
+
+## 0.3.0 — preparação da homologação remota
+
+- Comandos Neon com proteção da branch de produção, validação TLS e SCRAM-PLUS e verificação de schema.
+- Diagnóstico autenticado do Worker, cron financeiro e renovação de OAuth sandbox.
+- Comissão sandbox restrita a vendedores elegíveis, integração opcional ao Object Storage e teste local do webhook da Meta.
+- Base de atendimento em número de teste e lembrete manual dependente de autorização do comprador.

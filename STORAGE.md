@@ -13,3 +13,12 @@ Use `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` e `CLOUDINARY_API_SECRET` no a
 - [Preços de R2](https://developers.cloudflare.com/r2/pricing/)
 - [Ativação de R2](https://developers.cloudflare.com/r2/get-started/)
 - [Planos Cloudinary](https://cloudinary.com/pricing)
+
+## Opção Neon em homologação
+
+O Neon Object Storage publica 5 GB por projeto no Free. Os objetos acompanham a branch, mas o armazenamento é regional e não oferece CDN própria. O R2 Standard anuncia 10 GB-mês e franquias de operações, com ativação via assinatura. Cloudinary continua disponível para transformação WebP e miniatura. O adaptador Neon preserva o formato original validado e usa a mesma imagem em tamanho reduzido na galeria. Nenhum dos provedores foi provisionado nesta entrega.
+
+Para validar Neon, abra o armazenamento da branch **homologacao**, crie um bucket dedicado com acesso `public_read` e gere uma credencial de escrita restrita a essa branch. Use o endpoint S3 da própria branch. Configure `MEDIA_PROVIDER=neon`, `FOODFLOW_ENVIRONMENT=homologacao`, `NEON_HOMOLOGATION_BRANCH_ID`, `NEON_STORAGE_ENDPOINT`, `NEON_STORAGE_BUCKET`, `NEON_STORAGE_ACCESS_KEY_ID` e `NEON_STORAGE_SECRET_ACCESS_KEY` no gerenciador. A galeria assina o upload no servidor e confirma acesso público sem credenciais antes de guardar a referência. O bucket deve conter exclusivamente fotos públicas do cardápio.
+
+- [Neon Object Storage](https://neon.com/docs/storage/overview)
+- [Configuração do S3 no Neon](https://neon.com/docs/storage/get-started)

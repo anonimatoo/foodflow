@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, or } from "drizzle-orm";
 import { imageSize } from "image-size";
 import { z } from "zod";
+import { deleteNeonObject, neonObjectUrl, neonStorageConfig, uploadNeonObject } from "./neon-storage";
 import { db } from "./db";
 import { menuAssets, orderItems, products, tenantSettings } from "./schema";
 
@@ -9,6 +10,11 @@ const maxBytes = 768 * 1024;
 const maxPixels = 12_000_000;
 
 export function mediaConfig() {
+  if (process.env.MEDIA_PROVIDER === "neon") return neonStorageConfig();
+  return cloudinaryConfig();
+}
+
+function cloudinaryConfig() {
   const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
   if (!CLOUDINARY_CLOUD_NAME || !/^[a-z0-9-]{1,80}$/.test(CLOUDINARY_CLOUD_NAME) || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) return;
   return { cloud: CLOUDINARY_CLOUD_NAME, key: CLOUDINARY_API_KEY, secret: CLOUDINARY_API_SECRET };
@@ -24,7 +30,7 @@ export async function validateMenuPhoto(file: File) {
   } catch { return false; }
 }
 
-async function cloudinaryRequest(config: NonNullable<ReturnType<typeof mediaConfig>>, command: "upload" | "destroy",
+async function cloudinaryRequest(config: NonNullable<ReturnType<typeof cloudinaryConfig>>, command: "upload" | "destroy",
   fields: Record<string, string>, file?: File) {
   const params = { ...fields, timestamp: String(Math.floor(Date.now() / 1000)) };
   const data = new FormData();
@@ -46,12 +52,27 @@ export async function listMenuAssets(tenantId: string) {
 }
 
 export async function uploadMenuAsset(tenantId: string, file: File) {
-  const config = mediaConfig();
-  if (!config || !await validateMenuPhoto(file)) return false;
+  if (!mediaConfig() || !await validateMenuPhoto(file)) return false;
   const adminAssets = await listMenuAssets(tenantId);
   if (adminAssets.length >= 40) return false;
   const id = randomUUID();
   const publicId = `foodflow/${tenantId}/${id}`;
+  if (process.env.MEDIA_PROVIDER === "neon") {
+    const storage = neonStorageConfig();
+    if (!storage) return false;
+    const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    const object = `${publicId}.${extension}`;
+    const url = await uploadNeonObject(storage, object, file);
+    try {
+      await db().insert(menuAssets).values({ id, tenantId, publicId: `neon:${object}`, url, thumbnailUrl: url });
+    } catch {
+      await deleteNeonObject(storage, object).catch(() => {});
+      throw new Error("Falha ao registrar a imagem Neon.");
+    }
+    return true;
+  }
+  const config = cloudinaryConfig();
+  if (!config) return false;
   const value = await cloudinaryRequest(config, "upload", {
     public_id: publicId, overwrite: "false", format: "webp", transformation: "c_limit,w_1600,h_1600,q_auto:good",
   }, file);
@@ -70,8 +91,6 @@ export async function uploadMenuAsset(tenantId: string, file: File) {
 }
 
 export async function deleteMenuAsset(tenantId: string, id: string) {
-  const config = mediaConfig();
-  if (!config) return false;
   const [asset] = await db().select().from(menuAssets).where(and(eq(menuAssets.id, id), eq(menuAssets.tenantId, tenantId)));
   if (!asset) return false;
   const urls = [asset.url, asset.thumbnailUrl];
@@ -84,9 +103,17 @@ export async function deleteMenuAsset(tenantId: string, id: string) {
       or(...urls.map((url) => eq(orderItems.imageUrl, url))))).limit(1),
   ]);
   if (product.length || brand.length || pastItem.length) return false;
-  const response = await cloudinaryRequest(config, "destroy", { public_id: asset.publicId, invalidate: "true" });
-  const deleted = z.object({ result: z.enum(["ok", "not found"]) }).safeParse(response);
-  if (!deleted.success) return false;
+  if (asset.publicId.startsWith("neon:")) {
+    const storage = neonStorageConfig();
+    const object = asset.publicId.slice(5);
+    if (!storage || !object.startsWith(`foodflow/${tenantId}/`) || neonObjectUrl(storage, object) !== asset.url ||
+        !await deleteNeonObject(storage, object)) return false;
+  } else {
+    const config = cloudinaryConfig();
+    if (!config) return false;
+    const response = await cloudinaryRequest(config, "destroy", { public_id: asset.publicId, invalidate: "true" });
+    if (!z.object({ result: z.enum(["ok", "not found"]) }).safeParse(response).success) return false;
+  }
   await db().delete(menuAssets).where(and(eq(menuAssets.tenantId, tenantId), eq(menuAssets.id, id)));
   return true;
 }

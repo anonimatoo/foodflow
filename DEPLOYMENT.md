@@ -27,3 +27,16 @@ Para homologação remota autorizada:
 - [OpenNext para Cloudflare](https://opennext.js.org/cloudflare)
 
 A verificação local do pacote Worker mede o tamanho com `wrangler deploy --dry-run`, sem envio de código. Use o tamanho comprimido e o consumo medido em homologação para avaliar a franquia. Build e execução local não medem a CPU faturada pela conta remota.
+
+## Verificação remota e cron
+
+O procedimento do projeto foodflow e os comandos do Codex estão em [Homologação Neon](NEON.md). Para Hyperdrive, use **Workers & Pages → Hyperdrive → Create configuration** e as credenciais **diretas** de homologação. Em seguida, configure `NEON_HYPERDRIVE` no Worker. O pooling remoto é do Hyperdrive. Cada requisição usa somente um pool local curto de sockets e o encerra ao terminar. Para estados financeiros, deixe o cache de consultas do Hyperdrive desabilitado.
+
+O painel de TLS do Hyperdrive pode usar `verify-full` com a cadeia de confiança correspondente ao Neon. A verificação de channel binding do driver aplica-se às conexões PostgreSQL diretas e pooled. O Worker não consegue atestar do lado do aplicativo como o Hyperdrive negociou SCRAM com a origem. Se a política da conta exigir essa atestação, obtenha confirmação do provedor antes de liberar o endpoint.
+
+Depois de recuperar a configuração remota, use o shell do Codex com `CLOUDFLARE_HOMOLOGATION_URL` (origem HTTPS) e `FOODFLOW_HOMOLOGATION_CHECK_SECRET`, e rode `npm run cloudflare:verify`. No Worker configure `FOODFLOW_ENVIRONMENT=homologacao` e o mesmo segredo. O verificador não imprime a URL, os segredos ou metadados do banco.
+
+Em uma implantação autorizada, configure um Cron Trigger de homologação, por exemplo `*/10 * * * *`, e `FOODFLOW_FINANCE_JOB_SECRET`. O wrapper repassa a execução ao endpoint interno autenticado em lotes. Essa etapa é independente do build e não ativa integrações financeiras sem os segredos e flags de sandbox.
+
+- [Conectar Hyperdrive ao Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/)
+- [TLS no Hyperdrive](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/)

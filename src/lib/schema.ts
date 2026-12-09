@@ -112,7 +112,7 @@ export const orders = pgTable("orders", {
   expiresAt: timestamp({ withTimezone: true }).notNull(),
   checkout: jsonb().$type<{
     customerName: string; email: string; phone: string; modality: "pickup" | "delivery"; address: string;
-    shopName: string; legalName: string; cnpj: string; preparationMinutes: number; termsVersion: string;
+    shopName: string; legalName: string; cnpj: string; preparationMinutes: number; termsVersion: string; whatsappReminder?: boolean;
   }>(),
   deliveryFeeCents: integer().notNull().default(0),
   discountCents: bigint({ mode: "number" }).notNull().default(0),
@@ -171,6 +171,7 @@ export const paymentIntegrations = pgTable("payment_integrations", {
   providerSellerId: text().notNull(),
   encryptedTokens: text().notNull(),
   publicKey: text(),
+  refreshAttemptedAt: timestamp({ withTimezone: true }),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
   connectedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -193,12 +194,16 @@ export const orderPayments = pgTable("order_payments", {
   tenantId: uuid().notNull(),
   orderId: uuid().primaryKey(),
   sellerId: text().notNull(),
+  commissionCents: bigint({ mode: "number" }).notNull().default(0),
   method: text().$type<"pix" | "card">().notNull().default("pix"),
   providerPaymentId: text().unique(),
   pixCode: text(),
   providerUpdatedAt: timestamp({ withTimezone: true }),
+  reconcileAfter: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
+  index("order_payment_reconcile_idx").on(table.reconcileAfter, table.orderId),
+  check("order_commission_nonnegative", sql`${table.commissionCents} >= 0`),
   check("order_payment_method", sql`${table.method} in ('pix', 'card')`),
 ]);
 

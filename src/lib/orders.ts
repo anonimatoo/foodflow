@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { quoteCart } from "./checkout";
+import { sandboxCommissionCents } from "./mercado-pago/split";
 import { db } from "./db";
 import { orderItems, orderPayments, orders, orderSequences, tenants, tenantSettings } from "./schema";
 import { storeOpen } from "./store-hours";
@@ -60,7 +61,7 @@ export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sel
       checkout = {
         customerName: requestGuest.customerName, email: requestGuest.email, phone: requestGuest.phone, modality: requestGuest.modality,
         address: requestGuest.address, shopName: details.tenants.tradeName, legalName: details.tenants.legalName,
-        cnpj: details.tenants.cnpj, preparationMinutes: settings.preparationMinutes, termsVersion: checkoutTermsVersion,
+        cnpj: details.tenants.cnpj, preparationMinutes: settings.preparationMinutes, termsVersion: checkoutTermsVersion, whatsappReminder: requestGuest.whatsappReminder === "on",
       };
     }
     const [sequence] = await tx.insert(orderSequences).values({ tenantId, lastNumber: 1 })
@@ -82,7 +83,12 @@ export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sel
       expiresAt: sql`now() + interval '30 minutes'`,
     }).returning();
 
-    if (checkout && sellerId) await tx.insert(orderPayments).values({ tenantId, orderId: order.id, sellerId, method });
+    if (checkout && sellerId) {
+      await tx.insert(orderPayments).values({
+        tenantId, orderId: order.id, sellerId, method,
+        commissionCents: sandboxCommissionCents(sellerId, quote.subtotal + deliveryFeeCents),
+      });
+    }
     await tx.insert(orderItems).values(quote.lines.map((line) => ({
       tenantId, orderId: order.id, productId: line.id, productName: line.name,
       unitPriceCents: line.price, quantity: line.quantity, listPriceCents: line.listPrice,

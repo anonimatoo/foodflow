@@ -107,6 +107,9 @@ function GuestForm({ slug, items, requestId, subtotal, total, deliveryFee, modal
     <label className="check-label"><input type="checkbox" name="terms" required />
       <span>Li os <Link href="/termos" target="_blank">termos do teste</Link> e a <Link href="/privacidade" target="_blank">política de privacidade</Link>.</span>
     </label>
+    <label className="check-label"><input name="whatsappReminder" type="checkbox" />
+      Aceito receber pelo WhatsApp um lembrete sobre o pagamento deste pedido de teste.
+    </label>
     {state.error && <p className="error" role="alert">{state.error}</p>}
     <button className="button" disabled={pending}>{pending ? "Registrando…" : "Continuar para pagamento de teste"}</button>
   </form>;

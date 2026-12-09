@@ -6,7 +6,7 @@ O banco oficial é Neon PostgreSQL. Drizzle usa node-postgres e migrações SQL 
 
 Obtenha no painel Neon a conexão PostgreSQL da branch, do banco e do papel corretos. Ative **Connection pooling** ao obter `DATABASE_URL` para o aplicativo Node. Para `DATABASE_MIGRATION_URL`, desative o pooling e use a conexão direta com um papel de migração. O aplicativo exige host Neon remoto e valida o certificado TLS. No ambiente Worker, use Hyperdrive ligado ao endpoint direto do Neon.
 
-Confira o destino no painel Neon antes de executar a migração. Passe a variável de migração ao processo ou defina em `.env.local` e rode `node --env-file=.env.local node_modules/drizzle-kit/bin.cjs migrate`. Use `npm run db:generate` para gerar alterações e revise o SQL antes de aplicar. CI aplica todo o histórico em PostgreSQL descartável.
+Confira o destino no painel Neon antes de executar a migração. Passe a variável de migração ao processo ou defina em `.env.local` e rode `npm run db:migrate` com os segredos no ambiente. Use `npm run db:generate` para gerar alterações e revise o SQL antes de aplicar. CI aplica todo o histórico em PostgreSQL descartável.
 
 ## Consistência
 

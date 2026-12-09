@@ -1,12 +1,12 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
 import { after } from "next/server";
 import { databaseUrl } from "./database-url";
+import { neonPool } from "./neon-pool";
 import * as schema from "./schema";
 
 function connect(connectionString: string, worker = false) {
-  const pool = new Pool({ connectionString, max: worker ? 2 : 5, connectionTimeoutMillis: 8_000, idleTimeoutMillis: worker ? 0 : 10_000 });
+  const pool = neonPool(connectionString, { max: worker ? 2 : 5, connectionTimeoutMillis: 8_000, idleTimeoutMillis: worker ? 0 : 10_000 }, worker);
   pool.on("error", (error) => {
     // Workerd may terminate a request's idle socket when its I/O context ends.
     if (worker && error.message === "Connection terminated unexpectedly") return;

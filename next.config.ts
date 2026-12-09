@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   agentRules: false,
   devIndicators: false,
-  logging: { serverFunctions: false, incomingRequests: { ignore: [/^\/api\/mercado-pago\//, /^\/pedido\//] } },
+  logging: { serverFunctions: false, incomingRequests: { ignore: [/^\/api\/mercado-pago\//, /^\/pedido\//, /^\/api\/whatsapp\//, /^\/api\/internal\//] } },
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
   async headers() {

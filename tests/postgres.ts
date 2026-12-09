@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,16 +24,19 @@ async function availablePort() {
   });
 }
 
-export async function testPostgres() {
+export async function testPostgres({ tls = false } = {}) {
   const port = await availablePort();
   const root = await mkdtemp(join(tmpdir(), "foodflow-test-"));
+  const certificate = join(root, "ssl.crt");
+  const key = join(root, "ssl.key");
   const password = randomBytes(24).toString("hex");
   const pg = new EmbeddedPostgres({
     databaseDir: join(root, "db"),
     user: "testuser",
     password,
     port,
-    postgresFlags: ["-h", "127.0.0.1"],
+    authMethod: "scram-sha-256",
+    postgresFlags: ["-h", "127.0.0.1", ...(tls ? ["-c", "ssl=on", "-c", `ssl_cert_file=${certificate}`, "-c", `ssl_key_file=${key}`] : [])],
     onLog: () => {},
   });
   const url = `postgresql://testuser:${password}@127.0.0.1:${port}/postgres`;
@@ -45,6 +50,11 @@ export async function testPostgres() {
   }
 
   try {
+    if (tls) {
+      await promisify(execFile)("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", certificate]);
+      await chmod(key, 0o600);
+    }
     await pg.initialise();
     await pg.start();
     started = true;
@@ -54,7 +64,7 @@ export async function testPostgres() {
     } finally {
       await pool.end();
     }
-    return { url, stop };
+    return { url, stop, certificate: tls ? await readFile(certificate, "utf8") : undefined };
   } catch (error) {
     await stop();
     throw error;

@@ -18,12 +18,15 @@ try {
     await pool.end();
   }
   const config = resolve(workspace, "wrangler.json");
+  const fixture = "foodflow-local-homologation-fixture-key";
   await writeFile(config, JSON.stringify({
     name: "foodflow-worker-smoke",
-    main: resolve(".open-next/worker.js"),
+    main: resolve("worker-entry.mjs"),
     compatibility_date: "2026-12-07",
     compatibility_flags: ["nodejs_compat"],
     assets: { directory: resolve(".open-next/assets"), binding: "ASSETS" },
+    vars: { FOODFLOW_ENVIRONMENT: "homologacao", FOODFLOW_HOMOLOGATION_CHECK_SECRET: fixture,
+      MP_ENVIRONMENT: "sandbox", FOODFLOW_FINANCE_JOB_SECRET: fixture },
     hyperdrive: [{ binding: "NEON_HYPERDRIVE", id: "00000000000000000000000000000000", localConnectionString: smoke.url }],
   }), { mode: 0o600 });
   const port = 3198;
@@ -46,7 +49,11 @@ try {
         throw new Error(`Cardápio via Hyperdrive local falhou (HTTP ${response.status}).`);
       }
     }
-    console.log("Workerd respondeu com dados do PostgreSQL por um binding Hyperdrive simulado.");
+    const health = await fetch(`${base}/api/internal/homologacao`, { headers: { authorization: `Bearer ${fixture}` } });
+    if (!health.ok || (await health.json()).schemaReady !== true) throw new Error("A verificação de homologação do Worker falhou.");
+    const finance = await fetch(`${base}/api/internal/finance`, { method: "POST", headers: { authorization: `Bearer ${fixture}` } });
+    if (!finance.ok || (await finance.json()).checked !== 0) throw new Error("A verificação do lote financeiro desativado falhou.");
+    console.log("Workerd respondeu via Hyperdrive local e validou as rotas internas de homologação.");
   } finally {
     if (worker.exitCode === null) {
       const exited = once(worker, "exit");

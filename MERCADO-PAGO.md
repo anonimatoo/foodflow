@@ -13,8 +13,16 @@ O fluxo conecta uma conta de teste por OAuth, restrito ao proprietário do resta
 
 Criação no provedor usa o UUID do pedido como chave de idempotência. O webhook valida a assinatura pelo SDK e consulta a transação com a credencial daquele vendedor. Ambiente, pedido, vendedor, moeda, meio e valor precisam conferir. Estados antigos ou evidência divergente não liberam a cozinha. Cartão usa o Card Payment Brick e o servidor recebe apenas token e campos auxiliares. Nenhuma credencial universal é usada para receber pagamentos.
 
-Os testes locais cobrem assinatura, divergência, eventos repetidos e baixa de estoque. OAuth real, Pix, cartão, cancelamento e reembolso ao vivo no sandbox aguardam configuração. Renovação automática de tokens, conciliação periódica e split/comissão aguardam implementação ou validação de elegibilidade.
+Os testes locais cobrem assinatura, divergência, eventos repetidos e baixa de estoque. OAuth real, Pix, cartão, cancelamento e reembolso ao vivo no sandbox aguardam configuração. A validação externa da renovação automática, da conciliação periódica e do split continua pendente.
 
 - [SDK oficial Node](https://github.com/mercadopago/sdk-nodejs)
 - [SDK oficial React](https://github.com/mercadopago/sdk-react)
 - [Exemplo oficial de Pix](https://github.com/mercadopago/pix-payment-sample-node)
+
+## Renovação, conciliação e comissão de teste
+
+O servidor tenta renovar tokens próximos de expirar com bloqueio por vendedor e preserva o vínculo da conta. A renovação compartilhada continua restrita ao sandbox. O Cron Trigger pode renovar conexões e reivindicar lotes de cobranças em atraso na conciliação. A conciliação automática permanece desativada até haver cron e segredos no ambiente remoto. O webhook mantém sua conferência independente.
+
+A comissão de teste é opcional e usa `application_fee` com a autorização do vendedor. Habilite `MP_ENABLE_TEST_SPLIT=true` apenas após confirmar elegibilidade com o Mercado Pago, informe os vendedores de teste em `MP_TEST_SPLIT_SELLER_IDS` e o percentual em pontos-base em `MP_TEST_COMMISSION_BPS`, como 250 para 2,50%. O pedido guarda o valor calculado. Uma aprovação com comissão divergente fica para revisão no painel financeiro. O teste do cálculo não confirma a elegibilidade, a divisão efetiva ou a liquidação do provedor.
+
+- [Split de pagamentos](https://www.mercadopago.com.br/developers/pt/docs/split-payments/landing)

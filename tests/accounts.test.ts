@@ -242,3 +242,31 @@ it("mantém o orçamento de mensagens fechado por padrão e reserva limite sem d
   expect(await resolveMessageReservation(id, `pedido:${index}`, true)).toBe(false);
   expect(await messageBudgetSummary(id)).toMatchObject({ reservedMicros: 50_000, consumedMicros: 0 });
 });
+
+it("renova uma única vez sob concorrência e preserva vendedor e token rotacionado", async () => {
+  const { randomBytes } = await import("node:crypto");
+  const { decryptSellerTokens, encryptSellerTokens } = await import("../src/lib/mercado-pago/encryption");
+  const { sandboxSellerConnection } = await import("../src/lib/mercado-pago/oauth");
+  const { paymentIntegrations } = await import("../src/lib/schema");
+  const owner = await createRestaurant({ ...restaurant, slug: "bistro-renovacao", email: "renovacao@example.test" });
+  const tenantId = (await restaurantAccess(owner, "bistro-renovacao"))!.tenant.id;
+  const encryptionKey = randomBytes(32);
+  await db().insert(paymentIntegrations).values({
+    tenantId, environment: "sandbox", providerSellerId: "65432", expiresAt: new Date(Date.now() - 1000),
+    encryptedTokens: encryptSellerTokens(encryptionKey, tenantId, { accessToken: "TEST-local-old", refreshToken: "fixture-old" }),
+  });
+  let refreshCalls = 0;
+  const settings = { encryptionKey, clientId: "fixture", clientSecret: "fixture", client: {
+    refresh: async ({ body }: { body: { refresh_token?: string } }) => {
+      refreshCalls++;
+      expect(body.refresh_token).toBe("fixture-old");
+      return { access_token: "TEST-local-new", refresh_token: "fixture-new", live_mode: false, token_type: "bearer",
+        user_id: 65432, expires_in: 3600, api_response: { status: 200, headers: {} } };
+    },
+  } };
+  const [one, two] = await Promise.all([sandboxSellerConnection(tenantId, settings), sandboxSellerConnection(tenantId, settings)]);
+  expect(refreshCalls).toBe(1);
+  expect(one?.encryptedTokens).toEqual(two?.encryptedTokens);
+  expect(decryptSellerTokens(encryptionKey, tenantId, one!.encryptedTokens))
+    .toEqual({ accessToken: "TEST-local-new", refreshToken: "fixture-new" });
+});

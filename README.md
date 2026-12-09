@@ -11,7 +11,7 @@ A fundação inclui cadastro de restaurantes, sessões, acesso por estabelecimen
 3. Rode `npm run db:migrate` e depois `npm run dev`. Abra a rota `/cadastro`.
 4. Cadastre um produto no painel e use o link **Ver cardápio** para conferir a página pública.
 
-O Next.js carrega `.env.local` no servidor. Para migrar, injete `DATABASE_MIGRATION_URL` direta no ambiente do comando ou use `node --env-file=.env.local node_modules/drizzle-kit/bin.cjs migrate`. Veja as instruções de destinos e segredos em Banco.
+O Next.js carrega `.env.local` no servidor. Para migrar, injete `DATABASE_MIGRATION_URL` direta no ambiente do comando ou use `npm run db:migrate` com os segredos no ambiente. Veja as instruções de destinos e segredos em Banco.
 
 Consulte [Arquitetura](ARCHITECTURE.md), [Banco](DATABASE.md), [Segurança](SECURITY.md), [Testes](TESTING.md) e [Implantação](DEPLOYMENT.md).
 

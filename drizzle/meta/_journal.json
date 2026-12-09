@@ -71,6 +71,20 @@
       "when": 1796787096912,
       "tag": "0009_wonderful_hedge_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796788053270,
+      "tag": "0010_open_sleepwalker",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796788126077,
+      "tag": "0011_chilly_deathbird",
+      "breakpoints": true
     }
   ]
 }

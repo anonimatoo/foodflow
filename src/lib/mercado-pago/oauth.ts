@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { MercadoPagoConfig, OAuth } from "mercadopago";
 import { z } from "zod";
 import { db } from "../db";
 import { memberships, paymentIntegrations, paymentOAuthStates } from "../schema";
-import { encryptSellerTokens } from "./encryption";
+import { decryptSellerTokens, encryptSellerTokens } from "./encryption";
 
 export const callbackPath = "/api/mercado-pago/callback";
 
@@ -83,6 +83,7 @@ export async function saveSellerConnection(
     encryptedTokens: encryptSellerTokens(key, tenantId, tokens),
     expiresAt: new Date(Date.now() + seller.data.expires_in * 1000),
     connectedAt: new Date(),
+    refreshAttemptedAt: null,
   };
 
   return db().transaction(async (tx) => {
@@ -115,4 +116,59 @@ export async function removeSandboxConnection(tenantId: string) {
     await tx.delete(paymentIntegrations).where(
       and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox")));
   });
+}
+
+const tokenRefresh = z.object({ refreshToken: z.string().min(1) });
+const refreshWindow = 10 * 60 * 1000;
+const retryDelay = 2 * 60 * 1000;
+
+type RefreshSettings = Pick<NonNullable<ReturnType<typeof sandboxOAuthSettings>>, "encryptionKey" | "clientId" | "clientSecret"> &
+  { client: Pick<OAuth, "refresh"> };
+
+export async function sandboxSellerConnection(tenantId: string, settings: RefreshSettings) {
+  const scope = and(eq(paymentIntegrations.tenantId, tenantId), eq(paymentIntegrations.environment, "sandbox"));
+  const [current] = await db().select().from(paymentIntegrations).where(scope);
+  if (!current || current.expiresAt.getTime() - Date.now() > refreshWindow) return current;
+  return db().transaction(async (tx) => {
+    const [connection] = await tx.select().from(paymentIntegrations).where(scope).for("update");
+    if (!connection) return;
+    const now = Date.now();
+    if (connection.expiresAt.getTime() - now > refreshWindow) return connection;
+    const usable = () => connection.expiresAt.getTime() > Date.now() ? connection : undefined;
+    if (connection.refreshAttemptedAt && now - connection.refreshAttemptedAt.getTime() < retryDelay) return usable();
+
+    await tx.update(paymentIntegrations).set({ refreshAttemptedAt: new Date(now) }).where(scope);
+    try {
+      const decoded = tokenRefresh.parse(decryptSellerTokens(settings.encryptionKey, tenantId, connection.encryptedTokens));
+      const response = await settings.client.refresh({
+        body: { client_id: settings.clientId, client_secret: settings.clientSecret, refresh_token: decoded.refreshToken },
+      });
+      const seller = sandboxSeller.safeParse(response);
+      if (!seller.success || String(seller.data.user_id) !== connection.providerSellerId) return usable();
+      const [updated] = await tx.update(paymentIntegrations).set({
+        encryptedTokens: encryptSellerTokens(settings.encryptionKey, tenantId, {
+          accessToken: seller.data.access_token, refreshToken: seller.data.refresh_token,
+        }),
+        publicKey: seller.data.public_key?.startsWith("TEST-") ? seller.data.public_key : connection.publicKey,
+        expiresAt: new Date(Date.now() + seller.data.expires_in * 1000),
+      }).where(scope).returning();
+      return updated;
+    } catch {
+      return usable();
+    }
+  });
+}
+
+export async function sandboxSellersDueForRefresh(limit: number) {
+  const window = new Date(Date.now() + refreshWindow);
+  const settings = sandboxOAuthSettings();
+  if (!settings) return 0;
+  const cutoff = new Date(Date.now() - retryDelay);
+  const rows = await db().select({ tenantId: paymentIntegrations.tenantId }).from(paymentIntegrations)
+    .where(and(eq(paymentIntegrations.environment, "sandbox"), lte(paymentIntegrations.expiresAt, window),
+      sql`(${paymentIntegrations.refreshAttemptedAt} is null or ${paymentIntegrations.refreshAttemptedAt} <= ${cutoff})`))
+    .orderBy(paymentIntegrations.expiresAt, paymentIntegrations.tenantId)
+    .limit(limit);
+  for (const row of rows) await sandboxSellerConnection(row.tenantId, settings);
+  return rows.length;
 }
