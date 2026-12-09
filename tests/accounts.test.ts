@@ -236,6 +236,7 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
   expect(await applyPaymentEvidence(order!.id, evidence)).toBe(true);
   expect(await kitchenOrders(tenant, "owner")).toEqual([]);
   expect((await db().select().from(ingredients).where(eq(ingredients.id, flour.id)))[0].balance).toBe(1000);
+  expect(await listFinancialReview(tenant)).toMatchObject([{ shortages: [{ ingredient: "Óleo", available: 0, required: 200 }] }]);
   await db().update(ingredients).set({ balance: 200 }).where(eq(ingredients.id, oil.id));
   expect(await Promise.all([applyPaymentEvidence(order!.id, evidence), applyPaymentEvidence(order!.id, evidence)]))
     .toEqual([true, true]);

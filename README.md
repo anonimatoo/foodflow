@@ -35,3 +35,9 @@ A avaliação de bibliotecas e sistemas externos está em [OPEN-SOURCE-AUDIT.md]
 Na cozinha, use **Imprimir comanda** no pedido confirmado e selecione a largura de 58 ou 80 mm. Na janela do navegador, escolha uma impressora instalada no computador ou **Salvar como PDF**. Configure papel e margens no driver, que podem variar entre modelos. No superadministrador, **Imprimir ou salvar PDF** abre o relatório financeiro operacional. Comandas e relatórios são documentos não fiscais.
 
 No painel do restaurante, abra **Extrair cardápio de PDF** na seção de importação. O navegador lê PDFs com texto selecionável de até 10 MiB e 15 páginas. Revise as linhas, prepare os itens, valide a prévia e importe os rascunhos. Linhas sem preço reconhecido ou com nome repetido são sinalizadas. Categorias, descrições, adicionais e outros campos podem ser preenchidos no editor do catálogo. O recurso está limitado a PDF textual e ao fluxo CSV existente.
+
+## Baixa de ingredientes por pedido
+
+A ficha técnica em vigor no checkout determina as quantidades de ingredientes básicos do pedido. O FoodFlow registra essas quantidades e só baixa o saldo quando a evidência financeira válida permite liberar o pedido. A baixa é integral: se um ingrediente estiver em falta, o pedido pago fica em revisão e nenhum ingrediente da ficha é baixado. Em **Pagamentos de teste**, confira a quantidade necessária, registre a reposição e consulte o provedor novamente enquanto o pedido estiver no prazo. Pedidos cancelados ou expirados sem liberação não baixam ingredientes. Um cancelamento ou reembolso após a preparação não recompõe saldo automaticamente; registre qualquer devolução física separadamente.
+
+A composição gravada no pedido é independente de alterações posteriores na ficha. Pedidos antigos sem composição não são recalculados. Adicionais e combos que exigem insumos próprios ainda precisam de fichas específicas. A composição prevista não constitui uma reserva de saldo.

@@ -10,6 +10,8 @@ import { orderPayments, orders } from "@/lib/schema";
 import { requireUser } from "@/lib/session";
 import { PaymentActions } from "./forms";
 
+const quantity = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
+
 const labels = {
   awaiting_payment: "Aguardando pagamento", processing: "Em processamento", approved: "Aprovado",
   refused: "Recusado", expired: "Expirado", cancelled: "Cancelado",
@@ -47,6 +49,10 @@ export default async function Payments({ params }: { params: Promise<{ slug: str
       {review.length ? <ul>{review.map((item) => <li key={item.id}>
         <strong>Pedido #{item.number}{item.totalCents === null ? "" : ` · ${formatPrice(item.totalCents)}`}</strong>
         <ul>{item.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        {item.shortages.length > 0 && <ul>{item.shortages.map((shortage) => <li key={shortage.ingredient}>
+          {shortage.ingredient} · Necessário {quantity.format(shortage.required / 1000)} {shortage.unit}
+          {" · Saldo "}{quantity.format(shortage.available / 1000)} {shortage.unit}
+        </li>)}</ul>}
         {item.providerPaymentId && <p>Identificador Mercado Pago: {item.providerPaymentId}</p>}
       </li>)}</ul> : <p>Nenhum pagamento aprovado com confirmação incompleta ou bloqueado para a cozinha.</p>}
     </details>
