@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { neonProductionEndpointId } from "../src/lib/database-url";
 
+export const foodflowProjectId = "tiny-paper-73490748";
+export const productionBranchId = "br-twilight-smoke-bdxke34x";
+export const candidateHomologationHost = "ep-little-fire-bd2p1nvv.c-8.us-east-2.aws.neon.tech";
+
 const projectInfo = z.object({ id: z.string(), name: z.string(), region_id: z.string(), org_id: z.string().nullish(), branch_logical_size_limit: z.number().optional() });
 const branchInfo = z.object({ id: z.string(), name: z.string(), default: z.boolean().optional(), parent_id: z.string().nullish() });
 const endpointInfo = z.object({ id: z.string(), host: z.string(), branch_id: z.string(), type: z.string() });
@@ -31,11 +35,11 @@ export async function inspectNeon(client: Client, projectId?: string, create = f
     if (matches.length !== 1) throw new Error("Informe NEON_PROJECT_ID. O projeto foodflow não foi identificado de forma única.");
     project = matches[0];
   }
-  if (project.name !== "foodflow" || project.region_id !== "aws-us-east-2") throw new Error("Projeto Neon fora do escopo informado.");
+  if ((projectId && project.id !== projectId) || project.name !== "foodflow" || project.region_id !== "aws-us-east-2") throw new Error("Projeto Neon fora do escopo informado.");
   const base = `/projects/${encodeURIComponent(project.id)}`;
   const { branches } = z.object({ branches: z.array(branchInfo) }).parse(await client(`${base}/branches`));
   const production = branches.find((branch) => branch.name === "production" && branch.default === true);
-  if (!production) throw new Error("Confirme a branch padrão production no painel Neon.");
+  if (!production || (project.id === foodflowProjectId && production.id !== productionBranchId)) throw new Error("Confirme a branch padrão production no painel Neon.");
   const { endpoints: productionEndpoints } = z.object({ endpoints: z.array(endpointInfo) })
     .parse(await client(`${base}/branches/${production.id}/endpoints`));
   if (!productionEndpoints.some((endpoint) => endpoint.id === neonProductionEndpointId)) {
@@ -48,7 +52,7 @@ export async function inspectNeon(client: Client, projectId?: string, create = f
     }));
     homologation = result.branch;
   }
-  if (homologation?.default || homologation?.id === production.id || (homologation && homologation.name !== "homologacao")) {
+  if (homologation?.default || homologation?.id === productionBranchId || homologation?.id === production.id || (homologation && homologation.name !== "homologacao")) {
     throw new Error("A branch selecionada não é um destino seguro de homologação.");
   }
   const allEndpoints = homologation

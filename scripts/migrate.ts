@@ -1,16 +1,16 @@
-import { readFile } from "node:fs/promises";
+import { localMigrationHistory, matchesMigrationPrefix } from "./migration-history";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { databaseUrl, isLocalDatabase, parseDatabaseUrl, requireHomologationUrls } from "../src/lib/database-url";
 import { neonPool } from "../src/lib/neon-pool";
-import { inspectNeon, neonManagement } from "./neon-management";
+import { foodflowProjectId, inspectNeon, neonManagement } from "./neon-management";
 
 const connectOnly = process.argv.includes("--connect-only");
 const verifyOnly = connectOnly || process.argv.includes("--check");
 const requiredTables = ["tenants", "users", "memberships", "products", "orders", "order_items", "order_payments",
   "payment_integrations", "payment_oauth_states", "sessions", "login_limits", "order_sequences", "menu_categories",
   "tenant_settings", "menu_assets", "message_budgets", "message_reservations",
-  "billing_accounts", "billing_plans", "checkout_coupons", "coupon_redemptions", "financial_audit", "meta_conversations", "pricing_recommendations", "platform_operating_costs", "print_devices", "print_jobs", "ingredients", "ingredient_movements", "recipes", "recipe_ingredients"];
+  "billing_accounts", "billing_plans", "checkout_coupons", "coupon_redemptions", "financial_audit", "meta_conversations", "pricing_recommendations", "platform_operating_costs", "print_devices", "print_jobs", "ingredients", "ingredient_movements", "recipes", "recipe_ingredients", "order_ingredient_usage"];
 
 async function run() {
   const direct = databaseUrl(process.env.DATABASE_MIGRATION_URL, "migration");
@@ -28,7 +28,10 @@ async function run() {
   }
   let expectedHost = process.env.NEON_HOMOLOGATION_HOST ?? "";
   if (process.env.NEON_API_KEY) {
-    const metadata = await inspectNeon(neonManagement(process.env.NEON_API_KEY), process.env.NEON_PROJECT_ID);
+    const metadata = await inspectNeon(neonManagement(process.env.NEON_API_KEY), process.env.NEON_PROJECT_ID ?? foodflowProjectId);
+    if (process.env.NEON_HOMOLOGATION_BRANCH_ID && metadata.homologation?.id !== process.env.NEON_HOMOLOGATION_BRANCH_ID) {
+      throw new Error("A API Neon retornou uma branch diferente de NEON_HOMOLOGATION_BRANCH_ID.");
+    }
     const selected = metadata.endpoints.find((item) => item.host === parseDatabaseUrl(direct).hostname);
     if (!selected) throw new Error("A API Neon não confirmou o endpoint direto na branch homologacao.");
     if (expectedHost && expectedHost !== selected.host) throw new Error("O host de homologação diverge da API Neon.");
@@ -44,6 +47,17 @@ async function run() {
       pooled.query("select current_database() as database, current_user as role")]);
     if (writer.rows[0]?.database !== application.rows[0]?.database) throw new Error("As duas conexões apontam para bancos distintos.");
     console.log("Conexões direta e pooled verificadas com TLS e SCRAM-SHA-256-PLUS.");
+    const expected = await localMigrationHistory();
+    const [history] = (await directPool.query<{ ledger: string | null; existing: boolean }>(
+      "select to_regclass('drizzle.__drizzle_migrations') as ledger, exists(select 1 from pg_tables where schemaname = 'public' and tablename = any($1::text[])) as existing",
+      [requiredTables])).rows;
+    const applied = history?.ledger
+      ? (await directPool.query<{ created_at: string; hash: string }>("select created_at, hash from drizzle.__drizzle_migrations order by created_at, id")).rows
+      : [];
+    if (!matchesMigrationPrefix(expected, applied) || (!applied.length && history?.existing)) {
+      throw new Error("A tabela de migrações diverge do histórico versionado. A reconciliação precisa ser validada antes de aplicar mudanças.");
+    }
+    console.log(`Histórico verificado. Migrações aplicadas: ${applied.length}. Pendentes: ${expected.length - applied.length}.`);
     if (connectOnly) return;
     if (!verifyOnly) {
       await migrate(drizzle(directPool), { migrationsFolder: "./drizzle" });
@@ -52,10 +66,9 @@ async function run() {
     const result = await pooled.query<{ missing: number }>(
       "select count(*)::integer as missing from unnest($1::text[]) name where to_regclass('public.' || name) is null or not has_table_privilege(to_regclass('public.' || name), 'SELECT')", [requiredTables]);
     if (result.rows[0].missing) throw new Error("O papel da aplicação não tem leitura em todas as tabelas essenciais. Confirme migrações e permissões.");
-    const journal = JSON.parse(await readFile("./drizzle/meta/_journal.json", "utf8")) as { entries: { when: number }[] };
-    const migrations = await directPool.query<{ last: string }>("select max(created_at) as last from drizzle.__drizzle_migrations");
-    const latestExpected = journal.entries.at(-1)?.when;
-    if (!latestExpected || Number(migrations.rows[0]?.last ?? 0) !== latestExpected) {
+    const migrations = (await directPool.query<{ created_at: string; hash: string }>(
+      "select created_at, hash from drizzle.__drizzle_migrations order by created_at, id")).rows;
+    if (migrations.length !== expected.length || !matchesMigrationPrefix(expected, migrations)) {
       throw new Error("A tabela de migrações não corresponde ao journal versionado.");
     }
     const access = await pooled.query<{ denied: number }>(

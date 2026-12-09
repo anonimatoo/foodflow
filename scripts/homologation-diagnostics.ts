@@ -1,7 +1,7 @@
 import { databaseUrl, neonEndpointId, neonProductionEndpointId, parseDatabaseUrl, requireHomologationUrls } from "../src/lib/database-url";
 import { httpsAppOrigin, mercadoPagoEndpoints } from "../src/lib/app-origin";
 import { neonPool } from "../src/lib/neon-pool";
-import { inspectNeon, neonManagement } from "./neon-management";
+import { foodflowProjectId, inspectNeon, neonManagement, productionBranchId } from "./neon-management";
 
 const env = process.env;
 type Status = "ausente" | "formato válido" | "formato inválido" | "autenticado" | "autenticação recusada" |
@@ -20,6 +20,7 @@ const checks: Record<string, Validator> = {
   CLOUDFLARE_ACCOUNT_ID: (value) => value === "a51c79c36c1c24fcad2ec5ab3036bd3d",
   CLOUDFLARE_API_TOKEN: opaque,
   NEON_API_KEY: opaque,
+  NEON_PROJECT_ID: (value) => value === foodflowProjectId,
   NEON_HOMOLOGATION_HOST: endpoint,
   DATABASE_URL: url("app"),
   DATABASE_MIGRATION_URL: url("migration"),
@@ -56,6 +57,8 @@ for (const [name, check] of Object.entries(checks)) {
     catch { statuses.push("formato inválido"); }
   }
 }
+if (env.NEON_HOMOLOGATION_BRANCH_ID) results.set("NEON_HOMOLOGATION_BRANCH_ID",
+  [env.NEON_HOMOLOGATION_BRANCH_ID === productionBranchId ? "produção bloqueada" : "formato válido"]);
 results.set("AUTH_SECRET", ["não exigido"]);
 for (const name of ["MP_PRODUCTION_PUBLIC_KEY", "MP_PRODUCTION_ACCESS_TOKEN"]) {
   results.set(name, [env[name] ? "produção bloqueada" : "ausente"]);
@@ -93,8 +96,12 @@ async function neon() {
   const names = ["NEON_HOMOLOGATION_HOST", "DATABASE_MIGRATION_URL", "DATABASE_URL"] as const;
   if (!valid("NEON_API_KEY")) return;
   try {
-    const metadata = await inspectNeon(neonManagement(env.NEON_API_KEY!), env.NEON_PROJECT_ID);
+    const metadata = await inspectNeon(neonManagement(env.NEON_API_KEY!), env.NEON_PROJECT_ID ?? foodflowProjectId);
     add("NEON_API_KEY", "autenticado");
+    if (env.NEON_HOMOLOGATION_BRANCH_ID && metadata.homologation?.id !== env.NEON_HOMOLOGATION_BRANCH_ID) {
+      add("NEON_HOMOLOGATION_BRANCH_ID", "configuração incompatível");
+      return;
+    }
     if (!valid(...names)) return;
     if (!metadata.endpoints.some(({ host }) => host === env.NEON_HOMOLOGATION_HOST)) {
       add(names[0], "configuração incompatível");

@@ -22,3 +22,14 @@ it("confirma o projeto e só cria a branch solicitada sob production", async () 
   expect(calls).toContainEqual(["/projects/foodflow-1/branches",
     { branch: { name: "homologacao", parent_id: "br-prod", init_source: "schema-only" }, endpoints: [{ type: "read_write" }] }]);
 });
+
+it("recusa o identificador conhecido de produção como branch de homologação", async () => {
+  const prod = { id: "br-twilight-smoke-bdxke34x", name: "production", default: true };
+  await expect(inspectNeon(async (path) => {
+    if (path.endsWith("/endpoints")) return { endpoints: [{
+      id: "ep-purple-rain-bdcs4a4f", host: "ep-purple-rain-bdcs4a4f.neon.tech", branch_id: prod.id, type: "read_write",
+    }] };
+    if (path.endsWith("/branches")) return { branches: [prod, { ...prod, name: "homologacao", default: false }] };
+    return { project: { id: "tiny-paper-73490748", name: "foodflow", region_id: "aws-us-east-2" } };
+  }, "tiny-paper-73490748")).rejects.toThrow("destino seguro");
+});

@@ -65,3 +65,9 @@ No Codex Cloud, os segredos ficam no Vault e precisam estar vinculados ao execut
 2. Ao rotacionar a senha Neon, atualize em conjunto as conexões direta e pooled e a origem do Hyperdrive. Valide com TLS, channel binding e metadados da branch. Use as credenciais de produção somente no ambiente autorizado para elas.
 3. No Mercado Pago sandbox, atualize token, Client Secret e segredo do webhook de forma coordenada com a configuração da aplicação. Confirme OAuth, atualização de tokens e webhook assinado após a troca.
 4. Para a chave de criptografia, siga o procedimento com `TOKEN_ENCRYPTION_PREVIOUS_KEY` no [guia Mercado Pago](MERCADO-PAGO.md). Conserve leitura com a chave anterior até que a atualização das conexões seja verificada. As sessões no banco não dependem dessa chave.
+
+### Conferência do histórico Neon
+
+O Project ID informado é `tiny-paper-73490748`. O endpoint direto novo é candidato até `npm run neon:inspect` confirmar sua associação à branch `homologacao`. O comando consulta metadados públicos da estrutura da conta sem imprimir a chave. Depois da confirmação, vincule as conexões direta e pooled da branch e execute `npm run db:connect`.
+
+O verificador compara a ordem, os timestamps e os hashes das migrações aplicadas com o journal local. Uma branch com tabelas e sem histórico válido bloqueia a aplicação de migrações. A correção exige inspecionar a estrutura real e comparar o schema com a revisão esperada antes de qualquer registro de baseline. O diagnóstico jamais cria um baseline nem sobrescreve dados.
