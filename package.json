@@ -25,7 +25,10 @@
     "mp:verify": "tsx scripts/mercado-pago-verify.ts",
     "vercel:verify": "tsx scripts/vercel-verify.ts",
     "cloudflare:preflight": "tsx scripts/cloudflare-preflight.ts",
-    "homologacao:diagnostico": "tsx scripts/homologation-diagnostics.ts"
+    "homologacao:diagnostico": "tsx scripts/homologation-diagnostics.ts",
+    "db:runtime-role": "tsx scripts/homologation-runtime-role.ts",
+    "worker:homologacao:dry-run": "wrangler deploy --config wrangler.homologacao.jsonc --dry-run",
+    "worker:homologacao:segredos": "tsx scripts/homologation-worker-secrets.ts"
   },
   "dependencies": {
     "@mercadopago/sdk-react": "1.2.0",

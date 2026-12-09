@@ -15,13 +15,16 @@ export async function GET(request: Request) {
     const hyperdrive = Boolean((context?.env as { NEON_HYPERDRIVE?: unknown } | undefined)?.NEON_HYPERDRIVE);
     const vercel = process.env.VERCEL === "1";
     const pooledNeon = !context && /^ep-[a-z0-9-]+-pooler\..+\.neon\.tech$/.test(new URL(process.env.DATABASE_URL ?? "http://local").hostname);
-    const result = await db().execute<{ schema_ready: boolean }>(sql`
+    const result = await db().execute<{ schema_ready: boolean; restricted_role: boolean }>(sql`
       select to_regclass('public.tenants') is not null and to_regclass('public.order_payments') is not null
-        and to_regclass('public.message_reservations') is not null as schema_ready
+        and to_regclass('public.message_reservations') is not null as schema_ready,
+        current_user = 'foodflow_homolog_runtime' and not has_schema_privilege(current_user, 'public', 'CREATE') as restricted_role
     `);
     const schemaReady = result.rows[0]?.schema_ready === true;
-    return Response.json({ hyperdrive, schemaReady, vercel, pooledNeon }, {
-      status: schemaReady && (hyperdrive || (vercel && pooledNeon)) ? 200 : 503,
+    const restrictedRole = result.rows[0]?.restricted_role === true;
+    const roleReady = process.env.FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE !== "true" || restrictedRole;
+    return Response.json({ hyperdrive, schemaReady, vercel, pooledNeon, restrictedRole }, {
+      status: roleReady && schemaReady && (hyperdrive || (vercel && pooledNeon)) ? 200 : 503,
       headers: { "Cache-Control": "no-store" } });
   } catch {
     return new Response(null, { status: 503 });

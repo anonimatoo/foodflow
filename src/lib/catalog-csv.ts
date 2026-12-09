@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
 import { db } from "./db";
@@ -51,7 +51,8 @@ export async function applyCatalogCsv(tenantId: string, input: string, checkDupl
     return { count: rows.length };
   }
   return db().transaction(async (tx) => {
-    const [tenant] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for("update");
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${tenantId}, 0))`);
+    const [tenant] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId));
     if (!tenant) return { error: "Restaurante indisponível." };
     const existing = await tx.select({ name: products.name }).from(products).where(eq(products.tenantId, tenantId));
     const taken = new Set(existing.map(({ name }) => catalogNameKey(name)));

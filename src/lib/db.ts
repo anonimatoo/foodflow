@@ -30,6 +30,10 @@ export function db() {
     if (registered) return registered;
     const binding = (context.env as { NEON_HYPERDRIVE?: { connectionString: string } }).NEON_HYPERDRIVE;
     if (!binding) throw new Error("Configure NEON_HYPERDRIVE para a branch Neon deste Worker.");
+    if ((context.env as Record<string, unknown>).FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE === "true" &&
+        new URL(binding.connectionString).username !== "foodflow_homolog_runtime") {
+      throw new Error("Vincule o Hyperdrive ao papel restrito de homologação.");
+    }
     const workerDb = connect(binding.connectionString, true);
     workerPools.set(context.ctx, workerDb);
     // Register cleanup with Next's request lifecycle to avoid cross-request sockets on Workers.

@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "foodflow-pro-homologacao",
+  "account_id": "a51c79c36c1c24fcad2ec5ab3036bd3d",
+  "main": "worker-entry.mjs",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "hyperdrive": [{ "binding": "NEON_HYPERDRIVE", "id": "bf4392be130b4262beee90bb5dd3aabd" }],
+  "vars": {
+    "FOODFLOW_ENVIRONMENT": "homologacao",
+    "FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE": "true",
+    "APP_URL": "https://foodflow-pro-homologacao.csevolucao03.workers.dev",
+    "NEXT_PUBLIC_APP_URL": "https://foodflow-pro-homologacao.csevolucao03.workers.dev",
+    "MP_ENVIRONMENT": "sandbox",
+    "MP_CLIENT_ID": "6235363148537746",
+    "MP_REDIRECT_URI": "https://foodflow-pro-homologacao.csevolucao03.workers.dev/api/mercado-pago/callback",
+    "MP_WEBHOOK_URL": "https://foodflow-pro-homologacao.csevolucao03.workers.dev/api/mercado-pago/webhook",
+    "MP_ENABLE_TEST_PIX": "false",
+    "MP_ENABLE_TEST_CARD": "false",
+    "MP_ENABLE_TEST_SPLIT": "false",
+    "MP_ENABLE_TEST_SUBSCRIPTIONS": "false"
+  }
+}

@@ -71,3 +71,30 @@ No Codex Cloud, os segredos ficam no Vault e precisam estar vinculados ao execut
 O Project ID informado é `tiny-paper-73490748`. O endpoint direto novo é candidato até `npm run neon:inspect` confirmar sua associação à branch `homologacao`. O comando consulta metadados públicos da estrutura da conta sem imprimir a chave. Depois da confirmação, vincule as conexões direta e pooled da branch e execute `npm run db:connect`.
 
 O verificador compara a ordem, os timestamps e os hashes das migrações aplicadas com o journal local. Uma branch com tabelas e sem histórico válido bloqueia a aplicação de migrações. A correção exige inspecionar a estrutura real e comparar o schema com a revisão esperada antes de qualquer registro de baseline. O diagnóstico jamais cria um baseline nem sobrescreve dados.
+
+## Publicar no Worker de homologação existente
+
+Use o terminal Kali já autenticado, com acesso ao projeto Neon `tiny-paper-73490748` e à conta Cloudflare autorizada. O Worker `foodflow-pro-homologacao` e o Hyperdrive `foodflow-homologacao-db` já existem. Preserve o ID do binding, cache desativado, limite de 20 conexões e TLS. A configuração explícita está em `wrangler.homologacao.jsonc`. A URL atual do Worker é `https://foodflow-pro-homologacao.csevolucao03.workers.dev`.
+
+1. Injete `NEON_API_KEY`, `DATABASE_URL`, `DATABASE_MIGRATION_URL` e uma senha hex nova de 64 caracteres em `FOODFLOW_RUNTIME_DB_PASSWORD` no terminal autorizado. Execute `npm run db:runtime-role`. O comando valida a branch `br-shiny-thunder-bd95q170` e o endpoint oficial antes de criar `foodflow_homolog_runtime`, aplica apenas as permissões necessárias e testa TLS e channel binding. Se o papel já existir, valide o acesso e preserve a senha.
+2. No painel Cloudflare, abra o Hyperdrive existente `bf4392be130b4262beee90bb5dd3aabd`. Atualize somente usuário e senha da origem para o papel restrito. Preserve host direto, porta, banco, configuração TLS, cache e limite. Confira a configuração antes de publicar. O Worker recusa uma conexão Hyperdrive com outro usuário quando executado com a configuração explícita de homologação.
+3. Em **Mercado Pago Developers → Webhooks → Modo de teste**, obtenha a assinatura oficial associada ao webhook da aplicação e substitua o valor protegido de `MP_WEBHOOK_SECRET`. Não derive o segredo localmente. O webhook exige 64 caracteres hexadecimais. A confirmação de formato não comprova a assinatura de um evento entregue.
+4. No terminal autorizado, disponibilize os cinco segredos abaixo e execute `npm run worker:homologacao:segredos` para validar e `npm run worker:homologacao:segredos -- --apply` para gravar. O comando atualiza somente esses nomes na API Cloudflare e mostra o estado de cada atualização. Preserve `TOKEN_ENCRYPTION_KEY` se já houver dados criptografados.
+
+   | Local | Variáveis |
+   | --- | --- |
+   | Executor | `CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`, `DATABASE_URL`, `DATABASE_MIGRATION_URL`, `FOODFLOW_RUNTIME_DB_PASSWORD` |
+   | Worker | `FOODFLOW_HOMOLOGATION_CHECK_SECRET`, `MP_TEST_ACCESS_TOKEN`, `MP_CLIENT_SECRET`, `MP_WEBHOOK_SECRET`, `TOKEN_ENCRYPTION_KEY` |
+
+5. Gere o build e verifique o pacote antes de publicar. Em homologação, use o mesmo valor de origem pública no build e no Worker. A configuração declara sandbox e inicia com Pix, cartão, split e assinaturas desativados. Nenhuma configuração de produção é usada.
+
+   ```sh
+   export NEXT_PUBLIC_APP_URL=https://foodflow-pro-homologacao.csevolucao03.workers.dev
+   npm run build:worker
+   npm run worker:homologacao:dry-run
+   npx --no-install wrangler deploy --config wrangler.homologacao.jsonc
+   ```
+
+6. No terminal autorizado, execute `npm run cloudflare:verify` com `CLOUDFLARE_HOMOLOGATION_URL` e o segredo de diagnóstico. O verificador exige a página FoodFlow, o binding funcional, o schema e o papel restrito. Valide cadastro, sessão e isolamento com dois restaurantes de teste. Configure o callback e o webhook no sandbox e habilite Pix/cartão de teste somente após confirmar o OAuth, o segredo e os dados do sandbox. Envie um evento de teste assinado para verificar a entrega. As rotas constam na configuração versionada. Não ative eventos ou contas de produção.
+
+O Workers Free publica 100 mil requisições diárias, 10 ms de CPU por requisição HTTP e 128 MB de memória por isolate. Verifique métricas da conta após o deploy. O tamanho do pacote em dry-run não verifica CPU ou memória reais.

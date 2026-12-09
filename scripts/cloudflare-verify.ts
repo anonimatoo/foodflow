@@ -19,7 +19,7 @@ try {
     console.error(`A verificação do Worker retornou HTTP ${response.status}.`);
     process.exitCode = 1;
   } else {
-    z.object({ hyperdrive: z.literal(true), schemaReady: z.literal(true) }).parse(await response.json());
+    z.object({ hyperdrive: z.literal(true), schemaReady: z.literal(true), restrictedRole: z.literal(true) }).parse(await response.json());
     console.log("Worker HTTPS respondeu com binding Hyperdrive e schema de homologação acessível.");
     const routes = configuredOrigin && mercadoPagoEndpoints();
     console.log(JSON.stringify({ app: origin.origin, callback: routes ? routes.callback : undefined,
