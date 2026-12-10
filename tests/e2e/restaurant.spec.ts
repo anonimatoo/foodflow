@@ -356,3 +356,28 @@ test("painel premium adapta a navegação e as métricas a nove larguras", async
   await page.getByRole("link", { name: "Guia de configuração" }).click();
   await expect(page.getByRole("progressbar", { name: "Progresso da configuração" })).toHaveAttribute("value", "3");
 });
+
+
+test("vincula uma foto da galeria do restaurante ao produto sem copiar URL", async ({ page }) => {
+  await register(page, "bistro-foto", "Bistrô Foto");
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    const tenant = (await client.query("select id from tenants where slug = $1", ["bistro-foto"])).rows[0].id;
+    const photo = "https://example.test/foto.webp";
+    await client.query(
+      "insert into menu_assets (tenant_id, public_id, url, thumbnail_url) values ($1, $2, $3, $3)",
+      [tenant, `fixture-${randomUUID()}`, photo],
+    );
+    await page.getByRole("link", { name: "Produtos e categorias" }).click();
+    await page.getByLabel("Nome", { exact: true }).fill("Pão da casa");
+    await page.getByLabel("Preço em reais").fill("12,00");
+    await page.getByLabel("Escolher da galeria").selectOption(photo);
+    await page.getByRole("button", { name: "Cadastrar produto" }).click();
+    await expect(page.getByRole("status")).toHaveText("Produto cadastrado.");
+    const saved = await client.query("select image_url from products where tenant_id = $1 and name = $2", [tenant, "Pão da casa"]);
+    expect(saved.rows[0].image_url).toBe(photo);
+  } finally {
+    await client.end();
+  }
+});

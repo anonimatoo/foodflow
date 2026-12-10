@@ -4,6 +4,7 @@ import { ArrowUpRight, Clock, PackageOpen, ReceiptText, ShoppingBag, TriangleAle
 import { mayEditMenu } from "@/lib/access";
 import { listCategories } from "@/lib/catalog";
 import { listProducts, restaurantSettings } from "@/lib/menu";
+import { listMenuAssets } from "@/lib/media";
 import { formatPrice } from "@/lib/money";
 import { restaurantOverview } from "@/lib/restaurant-overview";
 import { workspaceAccess } from "./workspace-access";
@@ -47,9 +48,10 @@ export default async function RestaurantPanel({ params, searchParams }: {
     </>;
   }
   if (section === "configuracoes") {
-    const settings = await restaurantSettings(access.tenant.id);
+    const [settings, assets] = await Promise.all([restaurantSettings(access.tenant.id), listMenuAssets(access.tenant.id)]);
+    const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
     return <><header className="workspace-page-heading"><h1>Configurações</h1></header>
-      <section className="panel branding-panel"><h2>Identidade visual e contato</h2><BrandingForm slug={slug} settings={settings} /></section>
+      <section className="panel branding-panel"><h2>Identidade visual e contato</h2><BrandingForm slug={slug} settings={settings} gallery={gallery} /></section>
       <section className="panel branding-panel"><h2>Horários e entrega</h2><ServiceForm slug={slug} settings={settings} /></section>
       <WhatsAppGuide slug={slug} />
       {owner && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
@@ -99,7 +101,8 @@ export default async function RestaurantPanel({ params, searchParams }: {
     </>;
   }
 
-  const [products, categories] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id)]);
+  const [products, categories, assets] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id), listMenuAssets(access.tenant.id)]);
+  const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
   return <>
     <header className="workspace-page-heading"><h1>Produtos e categorias</h1><p>Organize o catálogo e prepare novos produtos para o cardápio.</p></header>
     <div className="panel-grid">
@@ -109,13 +112,13 @@ export default async function RestaurantPanel({ params, searchParams }: {
             <div className="heading"><span>{product.name}{!product.isActive && " · Não publicado"}</span><strong>{formatPrice(product.priceCents)}</strong></div>
             {canEdit && <details><summary>Editar {product.name}</summary>
               <QuickProductForm key={`${product.priceCents}-${product.isActive}`} slug={slug} product={product} />
-              <ProductForm key={JSON.stringify(product)} slug={slug} product={product} categories={categories} />
+              <ProductForm key={JSON.stringify(product)} slug={slug} product={product} categories={categories} gallery={gallery} />
               <form action={copyCatalogProduct.bind(null, slug, product.id)}><button className="button secondary">Duplicar como rascunho</button></form>
             </details>}
           </li>)}</ul>
           : <div className="empty"><PackageOpen size={30} aria-hidden /><p>Nenhum produto cadastrado.</p></div>}
       </section>
-      {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} /></section>}
+      {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} /></section>}
     </div>
     {canEdit && <section className="panel branding-panel">
       <h2>Importar e exportar produtos</h2>

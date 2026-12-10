@@ -2,7 +2,7 @@
 
 import type { menuCategories, products } from "@/lib/schema";
 import { promotionPickerValue, weekdays } from "@/lib/store-hours";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { addCategory, login, register, registerTeamAccount, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
 
 export function AccountForm({ mode = "login" }: { mode?: "login" | "restaurant" | "team" }) {
@@ -31,7 +31,32 @@ function priceValue(cents?: number | null) {
   return cents == null ? "" : (cents / 100).toFixed(2).replace(".", ",");
 }
 
-export function ProductForm({ slug, categories, product }: { slug: string; categories: Category[]; product?: Product }) {
+type GalleryImage = { id: string; url: string; createdAt: Date };
+
+function ImageField({ name, label, current, gallery }: {
+  name: string; label: string; current?: string | null; gallery: GalleryImage[];
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return <fieldset className="promotion-fields">
+    <legend>{label}</legend>
+    {gallery.length > 0 && <label>Escolher da galeria
+      <select defaultValue={gallery.some((image) => image.url === current) ? current ?? "" : ""} onChange={(event) => {
+        if (input.current) input.current.value = event.target.value;
+      }}>
+        <option value="">Nenhuma imagem da galeria</option>
+        {gallery.map((image, index) => <option key={image.id} value={image.url}>
+          {new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(image.createdAt)} · Imagem {gallery.length - index}
+        </option>)}
+      </select>
+    </label>}
+    <details open={gallery.length === 0}>
+      <summary>Usar endereço de imagem</summary>
+      <label>URL HTTPS<input ref={input} name={name} type="url" maxLength={1024} defaultValue={current ?? ""} /></label>
+    </details>
+  </fieldset>;
+}
+
+export function ProductForm({ slug, categories, product, gallery = [] }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[] }) {
   const [state, action, pending] = useActionState(updateCatalogProduct.bind(null, slug, product?.id ?? null), {});
   return <form action={action} className="form">
     <label>Nome<input name="name" required minLength={2} maxLength={100} defaultValue={product?.name} /></label>
@@ -47,7 +72,7 @@ export function ProductForm({ slug, categories, product }: { slug: string; categ
       <textarea name="comboItems" maxLength={1000} rows={2} defaultValue={product?.comboItems.join("\n")} />
     </label>
     <label>Preço em reais<input name="price" inputMode="decimal" placeholder="32,90" required defaultValue={priceValue(product?.priceCents)} /></label>
-    <label>URL HTTPS da imagem<input name="imageUrl" type="url" maxLength={1024} defaultValue={product?.imageUrl ?? ""} /></label>
+    <ImageField name="imageUrl" label="Foto principal" current={product?.imageUrl} gallery={gallery} />
     <label>Categoria<select aria-label="Categoria" name="categoryId" defaultValue={product?.categoryId ?? ""}>
       <option value="">Sem categoria</option>
       {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.parentId ? `${categories.find((parent) => parent.id === cat.parentId)?.name} / ` : ""}{cat.name}</option>)}
@@ -92,14 +117,15 @@ export function QuickProductForm({ slug, product }: { slug: string; product: Pro
   </form>;
 }
 
-export function BrandingForm({ slug, settings }: {
+export function BrandingForm({ slug, settings, gallery = [] }: {
   slug: string;
+  gallery?: GalleryImage[];
   settings?: { logoUrl: string | null; bannerUrl: string | null; brandColor: string; whatsapp: string | null };
 }) {
   const [state, action, pending] = useActionState(saveBranding.bind(null, slug), {});
   return <form action={action} className="form">
-    <label>URL HTTPS do logotipo<input name="logoUrl" type="url" defaultValue={settings?.logoUrl ?? ""} maxLength={1024} /></label>
-    <label>URL HTTPS do banner<input name="bannerUrl" type="url" defaultValue={settings?.bannerUrl ?? ""} maxLength={1024} /></label>
+    <ImageField name="logoUrl" label="Logotipo" current={settings?.logoUrl} gallery={gallery} />
+    <ImageField name="bannerUrl" label="Banner" current={settings?.bannerUrl} gallery={gallery} />
     <label>Cor da marca<input name="brandColor" type="color" defaultValue={settings?.brandColor ?? "#047857"} /></label>
     <label>WhatsApp público<small>Use o formato +55, DDD e número. Deixe em branco para ocultar.</small>
       <input name="whatsapp" type="tel" defaultValue={settings?.whatsapp ?? ""} maxLength={24} /></label>
