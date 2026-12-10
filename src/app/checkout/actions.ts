@@ -29,12 +29,12 @@ export async function submitCheckout(
 ): Promise<{ error?: string }> {
   const restaurant = await publicRestaurant(slug);
   if (!restaurant) return { error: "Cardápio indisponível." };
-  const seller = await sellerConnection(restaurant.id);
-  if (!seller) return { error: "Pagamento de teste indisponível." };
   const guest = Object.fromEntries(form);
   const method = form.get("paymentMethod") ?? "pix";
-  if ((method === "pix" && !sandboxPixConfigured()) ||
-      (method === "card" && (!sandboxCardConfigured() || !seller.publicKey?.startsWith("TEST-")))) return { error: "Forma de pagamento de teste indisponível." };
+  if ((method !== "pix" && method !== "card") || (method === "pix" && !sandboxPixConfigured()) ||
+      (method === "card" && !sandboxCardConfigured())) return { error: "Forma de pagamento de teste indisponível." };
+  const seller = await sellerConnection(restaurant.id);
+  if (!seller || (method === "card" && !seller.publicKey?.startsWith("TEST-"))) return { error: "Pagamento de teste indisponível." };
   const result = await createUnpaidOrder(restaurant.id, { key, items, expectedSubtotalCents, expectedTotalCents, guest, method, coupon: form.get("coupon") || undefined }, seller.providerSellerId);
   if (!result.order) {
     const messages: Record<string, string> = {

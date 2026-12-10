@@ -14,22 +14,21 @@ const tokenInput = z.object({ accessToken: z.string().startsWith("TEST-") });
 type Order = typeof orders.$inferSelect;
 type Charge = typeof orderPayments.$inferSelect;
 
-export function sandboxPaymentsConfigured() {
-  return /^[a-f0-9]{64}$/i.test(process.env.MP_WEBHOOK_SECRET ?? "") && Boolean(sandboxOAuthSettings()) &&
-    (process.env.MP_ENABLE_TEST_PIX === "true" || process.env.MP_ENABLE_TEST_CARD === "true");
+export function sandboxReconciliationConfigured() {
+  return /^[a-f0-9]{64}$/i.test(process.env.MP_WEBHOOK_SECRET ?? "") && Boolean(sandboxOAuthSettings());
 }
 
 export function sandboxPixConfigured() {
-  return sandboxPaymentsConfigured() && process.env.MP_ENABLE_TEST_PIX === "true";
+  return sandboxReconciliationConfigured() && process.env.MP_ENABLE_TEST_PIX === "true";
 }
 
 export function sandboxCardConfigured() {
-  return sandboxPaymentsConfigured() && process.env.MP_ENABLE_TEST_CARD === "true";
+  return sandboxReconciliationConfigured() && process.env.MP_ENABLE_TEST_CARD === "true";
 }
 
 export async function sellerConnection(tenantId: string) {
   const settings = sandboxOAuthSettings();
-  if (!settings || !sandboxPaymentsConfigured()) return;
+  if (!settings || !sandboxReconciliationConfigured()) return;
   return sandboxSellerConnection(tenantId, settings);
 }
 
@@ -65,6 +64,7 @@ const paymentResult = z.object({
   currency_id: z.literal("BRL"),
   live_mode: z.literal(false),
   transaction_amount: z.number().finite().positive(),
+  transaction_amount_refunded: z.number().finite().nonnegative().nullish(),
   date_last_updated: z.iso.datetime({ offset: true }),
   date_approved: z.iso.datetime({ offset: true }).nullish(),
   status: z.enum(["approved", "pending", "in_process", "rejected", "cancelled", "refunded", "charged_back"]),
@@ -90,7 +90,7 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
   return db().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${reference.order.tenantId}, 0))`);
     const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    if (!order) return false;
+    if (!order || order.totalCents === null) return false;
     const [charge] = await tx.select().from(orderPayments).where(eq(orderPayments.orderId, order.id));
     const validMethod = charge?.method === "pix" ? evidence.payment_method_id === "pix" :
       ["credit_card", "debit_card", "prepaid_card"].includes(evidence.payment_type_id ?? "") && evidence.payment_method_id !== "pix";
@@ -105,8 +105,10 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     const providerFee = evidence.fee_details?.find((fee) => fee.type === "mercadopago_fee")?.amount;
     const providerNet = evidence.transaction_details?.net_received_amount;
     const updatedAt = new Date(evidence.date_last_updated);
-    const accepted = evidence.status === "approved" && Boolean(evidence.date_approved);
-    if (evidence.status === "approved" && !accepted) return false;
+    const refundedCents = toCents(evidence.transaction_amount_refunded ?? 0);
+    if (refundedCents === null || refundedCents > order.totalCents) return false;
+    if (evidence.status === "approved" && !evidence.date_approved) return false;
+    const accepted = evidence.status === "approved" && refundedCents === 0;
     const duplicate = charge.providerUpdatedAt?.getTime() === updatedAt.getTime();
     const retryRelease = duplicate && !awaitingFee && accepted && order.financialStatus === "approved" &&
       order.operationalStatus === "awaiting_payment" && new Date() < order.expiresAt;
@@ -114,10 +116,14 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
 
     const map = { pending: "awaiting_payment", in_process: "processing", approved: "approved", rejected: "refused",
       cancelled: "cancelled", refunded: "refunded", charged_back: "disputed" } as const;
-    const status = map[evidence.status];
-    const final = ["approved", "refunded", "disputed", "cancelled", "expired"].includes(order.financialStatus);
+    // Mercado Pago can report an approved payment with a positive refunded amount.
+    const status = evidence.status === "approved" && refundedCents > 0
+      ? refundedCents === order.totalCents ? "refunded" : "partially_refunded"
+      : map[evidence.status];
+    const final = ["approved", "partially_refunded", "refunded", "disputed", "cancelled", "expired"].includes(order.financialStatus);
     if (final && (status === "awaiting_payment" || status === "processing" || status === "refused")) return true;
-    if ((order.financialStatus === "refunded" || order.financialStatus === "disputed") && status === "approved") return true;
+    if (status === "approved" && ["partially_refunded", "refunded", "disputed"].includes(order.financialStatus)) return true;
+    if (status === "partially_refunded" && ["refunded", "disputed"].includes(order.financialStatus)) return true;
 
     let ingredientShortage = false;
     let release = accepted && !awaitingFee && order.operationalStatus === "awaiting_payment" &&
@@ -144,7 +150,7 @@ export async function applyPaymentEvidence(orderId: string, raw: unknown, expect
     }
     await tx.update(orderPayments).set({
       providerPaymentId: id, providerUpdatedAt: updatedAt,
-      confirmedAt: charge.confirmedAt ?? (accepted ? new Date(evidence.date_approved!) : null),
+      confirmedAt: charge.confirmedAt ?? (evidence.date_approved ? new Date(evidence.date_approved) : null),
       providerFeeCents: providerFee == null ? charge.providerFeeCents : toCents(providerFee),
       providerNetCents: providerNet == null ? charge.providerNetCents : toCents(providerNet),
       pixCode: evidence.point_of_interaction?.transaction_data?.qr_code ?? charge.pixCode,
@@ -242,8 +248,9 @@ export async function reverseSandboxPayment(order: Order, charge: Charge, operat
     const response = await client.cancel({ id: charge.providerPaymentId, requestOptions: { idempotencyKey: `${order.id}-cancel` } });
     return applyPaymentEvidence(order.id, response, charge.providerPaymentId);
   }
-  if (current.data.status === "refunded") return true;
-  if (current.data.status !== "approved") return false;
+  if (current.data.status === "refunded" || (current.data.status === "approved" &&
+      current.data.transaction_amount_refunded != null && toCents(current.data.transaction_amount_refunded) === order.totalCents)) return true;
+  if (current.data.status !== "approved" || (current.data.transaction_amount_refunded ?? 0) > 0) return false;
   const refund = await new PaymentRefund(config).total({
     payment_id: charge.providerPaymentId, requestOptions: { idempotencyKey: `${order.id}-refund` },
   });
@@ -252,7 +259,7 @@ export async function reverseSandboxPayment(order: Order, charge: Charge, operat
 }
 
 export async function reconcileSandboxBatch(limit = 10) {
-  if (!sandboxPaymentsConfigured()) return { checked: 0, updated: 0 };
+  if (!sandboxReconciliationConfigured()) return { checked: 0, updated: 0 };
   const candidates = await db().transaction(async (tx) => {
     const due = await tx.select({ order: orders, charge: orderPayments }).from(orderPayments)
       .innerJoin(orders, and(eq(orderPayments.orderId, orders.id), eq(orderPayments.tenantId, orders.tenantId)))
@@ -291,7 +298,7 @@ export async function checkSandboxSeller(tenantId: string) {
 }
 
 export async function expireSandboxOrders(limit = 30) {
-  if (!sandboxPaymentsConfigured()) return 0;
+  if (!sandboxReconciliationConfigured()) return 0;
   return db().transaction(async (tx) => {
     const due = await tx.select({ id: orders.id, tenantId: orders.tenantId })
       .from(orders).innerJoin(orderPayments, eq(orderPayments.orderId, orders.id))

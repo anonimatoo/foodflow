@@ -4,7 +4,7 @@ import { POST } from "../src/app/api/mercado-pago/webhook/route";
 import { loadPaymentOrder, reconcilePayment } from "../src/lib/mercado-pago/payments";
 
 vi.mock("../src/lib/mercado-pago/payments", () => ({
-  sandboxPaymentsConfigured: () => true,
+  sandboxReconciliationConfigured: () => true,
   loadPaymentOrder: vi.fn(),
   loadOrderByProviderPayment: vi.fn(),
   reconcilePayment: vi.fn(),

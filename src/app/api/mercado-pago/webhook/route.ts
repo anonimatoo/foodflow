@@ -1,10 +1,10 @@
 import { WebhookSignatureValidator } from "mercadopago";
 import { z } from "zod";
-import { loadOrderByProviderPayment, loadPaymentOrder, reconcilePayment, sandboxPaymentsConfigured } from "@/lib/mercado-pago/payments";
+import { loadOrderByProviderPayment, loadPaymentOrder, reconcilePayment, sandboxReconciliationConfigured } from "@/lib/mercado-pago/payments";
 
 export async function POST(request: Request) {
   const secret = process.env.MP_WEBHOOK_SECRET;
-  if (!secret || !sandboxPaymentsConfigured()) return new Response(null, { status: 404 });
+  if (!secret || !sandboxReconciliationConfigured()) return new Response(null, { status: 404 });
   const url = new URL(request.url);
   const topics = [...url.searchParams.getAll("type"), ...url.searchParams.getAll("topic")];
   if (topics.some((topic) => topic !== "payment")) return new Response(null, { status: 204 });

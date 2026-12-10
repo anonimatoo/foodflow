@@ -13,7 +13,11 @@ export default async function Checkout({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const restaurant = await publicRestaurant(slug);
   if (!restaurant) notFound();
-  const [settings, seller] = await Promise.all([restaurantSettings(restaurant.id), sellerConnection(restaurant.id)]);
+  const pixEnabled = sandboxPixConfigured();
+  const cardEnabled = sandboxCardConfigured();
+  const [settings, seller] = await Promise.all([
+    restaurantSettings(restaurant.id), pixEnabled || cardEnabled ? sellerConnection(restaurant.id) : undefined,
+  ]);
   return <section className="panel auth">
     <RestaurantBrand name={restaurant.tradeName} settings={settings} />
     {settings?.bannerUrl && (
@@ -21,8 +25,8 @@ export default async function Checkout({ params }: { params: Promise<{ slug: str
       <img className="restaurant-banner" src={settings.bannerUrl} alt="" referrerPolicy="no-referrer" />
     )}
     <h1>Revisar carrinho</h1>
-    <Review slug={restaurant.slug} recovery={Boolean(cartRecoveryKey())} origin={publishedAppOrigin()} pix={Boolean(seller && settings?.preparationMinutes && sandboxPixConfigured())}
-      card={Boolean(seller?.publicKey && settings?.preparationMinutes && sandboxCardConfigured())}
+    <Review slug={restaurant.slug} recovery={Boolean(cartRecoveryKey())} origin={publishedAppOrigin()} pix={Boolean(seller && settings?.preparationMinutes && pixEnabled)}
+      card={Boolean(seller?.publicKey && settings?.preparationMinutes && cardEnabled)}
       deliveryFee={settings?.deliveryFeeCents ?? null} minimum={settings?.minimumCents ?? 0}
       preparationMinutes={settings?.preparationMinutes ?? null} requestId={randomUUID()}
     />

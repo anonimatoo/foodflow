@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { mayEditMenu, restaurantAccess } from "../src/lib/access";
 import { authenticate, createRestaurant } from "../src/lib/accounts";
 import { db } from "../src/lib/db";
@@ -284,8 +284,20 @@ it("confirma somente evidência válida, protege valores, desconta estoque uma v
     reasons: ["Pagamento aprovado no FoodFlow e pedido ainda aguardando liberação."],
   }]);
   expect(await listFinancialReview(randomUUID())).toEqual([]);
-  const refund = { ...evidence, status: "refunded", date_last_updated: new Date(Date.now() + 5000).toISOString() };
+  const later = (ms: number) => new Date(Date.parse(evidence.date_last_updated) + ms).toISOString();
+  const partialRefund = { ...evidence, transaction_amount_refunded: 10, date_last_updated: later(5000) };
+  const financialState = async () => (await db().select({ financial: orders.financialStatus, operational: orders.operationalStatus })
+    .from(orders).where(eq(orders.id, order!.id)))[0];
+  expect(await applyPaymentEvidence(order!.id, { ...partialRefund, transaction_amount_refunded: 50 })).toBe(false);
+  expect(await applyPaymentEvidence(order!.id, partialRefund)).toBe(true);
+  expect(await applyPaymentEvidence(order!.id, partialRefund)).toBe(true);
+  expect(await financialState()).toEqual({ financial: "partially_refunded", operational: "awaiting_payment" });
+  expect(await applyPaymentEvidence(order!.id, { ...evidence, date_last_updated: later(6000) })).toBe(true);
+  expect(await financialState()).toEqual({ financial: "partially_refunded", operational: "awaiting_payment" });
+  const refund = { ...partialRefund, transaction_amount_refunded: 49, date_last_updated: later(7000) };
   expect(await applyPaymentEvidence(order!.id, refund)).toBe(true);
+  expect(await applyPaymentEvidence(order!.id, { ...partialRefund, date_last_updated: later(8000) })).toBe(true);
+  expect(await financialState()).toEqual({ financial: "refunded", operational: "awaiting_payment" });
   expect((await db().select().from(ingredients).where(eq(ingredients.id, flour.id)))[0].balance).toBe(333);
 });
 
@@ -429,4 +441,34 @@ it("isola fichas e movimentos e impede consumo concorrente acima do saldo", asyn
   const line = { productId: product.id, ingredientId: ingredient.id, portions: 2, quantity: 200 };
   expect(await saveRecipeLine(b, line)).toBe(false);
   expect(await saveRecipeLine(a, line)).toBe(true);
+});
+
+it("preserva a conciliação sandbox com as duas formas de novas cobranças desativadas", async () => {
+  const { sandboxReconciliationConfigured, sandboxPixConfigured, sandboxCardConfigured } =
+    await import("../src/lib/mercado-pago/payments");
+  vi.stubEnv("MP_ENVIRONMENT", "sandbox");
+  vi.stubEnv("MP_TEST_ACCESS_TOKEN", "TEST-local");
+  vi.stubEnv("MP_CLIENT_ID", "123");
+  vi.stubEnv("MP_CLIENT_SECRET", "fixture");
+  vi.stubEnv("TOKEN_ENCRYPTION_KEY", "1".repeat(64));
+  vi.stubEnv("TOKEN_ENCRYPTION_PREVIOUS_KEY", "");
+  vi.stubEnv("MP_WEBHOOK_SECRET", "2".repeat(64));
+  vi.stubEnv("APP_URL", "https://example.test");
+  vi.stubEnv("MP_REDIRECT_URI", "https://example.test/api/mercado-pago/callback");
+  vi.stubEnv("MP_WEBHOOK_URL", "https://example.test/api/mercado-pago/webhook");
+  vi.stubEnv("MP_ENABLE_TEST_PIX", "false");
+  vi.stubEnv("MP_ENABLE_TEST_CARD", "false");
+  try {
+    expect(sandboxReconciliationConfigured()).toBe(true);
+    expect(sandboxPixConfigured()).toBe(false);
+    expect(sandboxCardConfigured()).toBe(false);
+    vi.stubEnv("MP_ENABLE_TEST_PIX", "true");
+    expect(sandboxPixConfigured()).toBe(true);
+    expect(sandboxCardConfigured()).toBe(false);
+    vi.stubEnv("MP_ENVIRONMENT", "production");
+    expect(sandboxReconciliationConfigured()).toBe(false);
+    expect(sandboxPixConfigured()).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
