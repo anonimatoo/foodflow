@@ -177,3 +177,7 @@ Na versão `703b032`, `ROLE_MISMATCH` em `binding` era causado pela comparação
 Na versão corrigida, um `ROLE_MISMATCH` em `usuário` indica que a identidade efetiva ou de sessão diverge na origem. `ROLE_PRIVILEGES_EXCESSIVE` indica atributos, associação a outros papéis ou permissão de DDL incompatíveis. `PERMISSIONS_MISSING` indica que as concessões operacionais verificadas ou a proteção da auditoria não correspondem ao esperado.
 
 O teste unitário modela uma URL com usuário intermediário distinto e um cliente que retorna a identidade efetiva da origem. No Workerd local, o PostgreSQL confirma o papel real e a regressão verifica que elevar esse papel bloqueia também o cardápio. O resultado com o proxy gerenciado será confirmado ao executar `npm run cloudflare:verify` após publicar a atualização pelo procedimento acima.
+
+## Prévia da reformulação do consumidor
+
+As verificações do PR executam Chromium, PostgreSQL descartável e Workerd local no runner. A branch de reformulação tem revisão própria contra `feature/fundacao`. A publicação no Worker continua pelo procedimento oficial depois da aprovação do SHA na branch autorizada. Confira [a validação da experiência do consumidor](TEST_REPORT.md).

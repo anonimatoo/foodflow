@@ -67,3 +67,11 @@
 - Inspeção explícita da identidade Neon e validação de timestamps e hashes das migrações remotas antes de aplicar mudanças.
 - Configuração explícita do Worker de homologação, com binding Hyperdrive existente, verificação de papel PostgreSQL restrito e envio protegido de segredos sandbox.
 - Exportação de saldos e último custo de compra de ingredientes em CSV por restaurante.
+
+## Reformulação do consumidor
+
+- Busca por categorias, ingredientes e opções do produto no cardápio público.
+- Sugestões de complementos baseadas em compras confirmadas do restaurante.
+- Edição de adicionais sem acrescentar unidades e subtotal estimado no carrinho.
+- Revisão da taxa de entrega com os meios de pagamento desativados.
+- Guia de configuração baseado em dados persistentes com progresso separado das integrações opcionais.

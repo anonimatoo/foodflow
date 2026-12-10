@@ -24,3 +24,7 @@ O estoque disponível desconta os pedidos pendentes dentro do prazo. A confirma�
 - [Pooling no Neon](https://neon.com/docs/connect/connection-pooling)
 - [Planos do Neon](https://neon.com/docs/introduction/plans)
 - [Recuperação no Neon](https://neon.com/docs/introduction/branching)
+
+## Recomendações no cardápio
+
+A consulta usa somente as tabelas existentes de pedidos, pagamentos, itens e produtos. O histórico de compras é filtrado por estabelecimento, aprovação de pagamento e estado operacional elegível. O resultado público contém IDs de produtos e suporte agregado. A reformulação do consumidor não introduz migrações.
