@@ -1,0 +1,46 @@
+name: Homologação funcional remota
+
+on:
+  workflow_dispatch:
+  # GitHub registers manual dispatch only after the workflow reaches the default branch.
+  # Explicit opt-in allows this draft PR to exercise the same workflow.
+  push:
+    branches: [feature/fundacao]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foodflow-homologacao-remota
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    if: >-
+      github.repository == 'anonimatoo/foodflow' &&
+      github.ref == 'refs/heads/feature/fundacao' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && contains(github.event.head_commit.message, '[homologacao-remota]')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Executar duas rodadas sequenciais sem retentativas
+        shell: bash
+        run: bash scripts/run-remote-homologation.sh
+      - name: Publicar resultados sanitizados
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: homologacao-funcional-${{ github.run_id }}
+          path: homologation-results/
+          retention-days: 7
+          if-no-files-found: ignore

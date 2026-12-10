@@ -1,0 +1,2 @@
+ALTER TABLE "order_payments" ADD COLUMN "commission_cents" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "order_payments" ADD CONSTRAINT "order_commission_nonnegative" CHECK ("order_payments"."commission_cents" >= 0);

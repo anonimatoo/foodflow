@@ -1,0 +1,2 @@
+ALTER TABLE "products" ADD COLUMN "photo_urls" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "products" ADD CONSTRAINT "product_photo_limit" CHECK (jsonb_typeof("products"."photo_urls") = 'array' and jsonb_array_length("products"."photo_urls") <= 6);
