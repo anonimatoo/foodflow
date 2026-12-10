@@ -358,26 +358,92 @@ test("painel premium adapta a navegação e as métricas a nove larguras", async
 });
 
 
-test("vincula uma foto da galeria do restaurante ao produto sem copiar URL", async ({ page }) => {
+test("ordena fotos da galeria, escolhe a imagem principal e navega pelo cardápio", async ({ page }) => {
+  await page.route("https://example.test/**", (route) => route.fulfill({ path: "public/foodflow-192.png", contentType: "image/png" }));
   await register(page, "bistro-foto", "Bistrô Foto");
   const client = new Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
   try {
     const tenant = (await client.query("select id from tenants where slug = $1", ["bistro-foto"])).rows[0].id;
-    const photo = "https://example.test/foto.webp";
-    await client.query(
-      "insert into menu_assets (id, tenant_id, public_id, url, thumbnail_url) values ($1, $2, $3, $4, $4)",
-      [randomUUID(), tenant, `fixture-${randomUUID()}`, photo],
-    );
+    const photos = ["https://example.test/foto.webp", "https://example.test/corte.webp"];
+    const ids = [randomUUID(), randomUUID()];
+    for (const [index, photo] of photos.entries()) {
+      await client.query(
+        "insert into menu_assets (id, tenant_id, public_id, url, thumbnail_url) values ($1, $2, $3, $4, $4)",
+        [ids[index], tenant, `fixture-${randomUUID()}`, photo],
+      );
+    }
     await page.getByRole("link", { name: "Produtos e categorias" }).click();
     await page.getByLabel("Nome", { exact: true }).fill("Pão da casa");
     await page.getByLabel("Preço em reais").fill("12,00");
-    await page.getByLabel("Escolher da galeria").selectOption(photo);
+    for (const id of ids) {
+      await page.getByLabel("Escolher da galeria").selectOption(id);
+      await page.getByRole("button", { name: "Adicionar foto", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "Tornar principal" }).click();
+    if (process.env.FOODFLOW_SCREENSHOT_DIR) {
+      await page.getByRole("group", { name: "Fotos do produto" }).screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/fotos-produto.png` });
+    }
     await page.getByRole("button", { name: "Cadastrar produto" }).click();
     await expect(page.getByRole("status")).toHaveText("Produto cadastrado.");
-    const saved = await client.query("select image_url from products where tenant_id = $1 and name = $2", [tenant, "Pão da casa"]);
-    expect(saved.rows[0].image_url).toBe(photo);
+    const saved = await client.query("select image_url, photo_urls from products where tenant_id = $1 and name = $2", [tenant, "Pão da casa"]);
+    expect(saved.rows[0]).toMatchObject({ image_url: photos[1], photo_urls: [photos[1], photos[0]] });
+    await page.goto("/cardapio/bistro-foto");
+    await page.getByRole("button", { name: "Próxima foto de Pão da casa" }).click();
+    await expect(page.getByText("2 / 2")).toBeVisible();
   } finally {
     await client.end();
+  }
+});
+
+
+test("prepara lote de fotos e permite recortar pelo teclado", async ({ page }) => {
+  await register(page, "bistro-editor", "Bistrô Editor");
+  await page.getByRole("link", { name: "Galeria de imagens" }).click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 300;
+    canvas.height = 200;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#096145";
+    context.fillRect(0, 0, 300, 200);
+    context.fillStyle = "#91ebbe";
+    context.fillRect(25, 25, 125, 100);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.getByLabel("Escolher imagens").setInputFiles(["primeira", "segunda"].map((name) =>
+    ({ name: name + ".png", mimeType: "image/png", buffer: Buffer.from(png, "base64") }),
+  ));
+  await expect(page.getByRole("img", { name: /Prévia da foto/ })).toHaveCount(2);
+  const crop = page.getByRole("checkbox", { name: "Recorte quadrado" }).first();
+  await crop.focus();
+  await page.keyboard.press("Space");
+  const zoom = page.getByRole("slider", { name: "Zoom da foto 1" });
+  await zoom.focus();
+  await page.keyboard.press("ArrowRight");
+  expect(Number(await zoom.inputValue())).toBeGreaterThan(1);
+  if (process.env.FOODFLOW_SCREENSHOT_DIR) {
+    await page.getByRole("region", { name: "Enviar fotografias" }).screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/editor-fotos.png` });
+  }
+});
+
+test("PWA disponibiliza aviso offline sem criar cache", async ({ page, context }) => {
+  await page.goto("/");
+  const manifest = await page.request.get("/manifest.webmanifest");
+  expect(await manifest.json()).toMatchObject({ display: "standalone", start_url: "/" });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/foodflow-sw.js");
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await context.setOffline(true);
+  try {
+    const offline = await page.reload();
+    expect(offline?.status()).toBe(503);
+    await expect(page.getByRole("heading", { name: "Sem conexão" })).toBeVisible();
+    expect(await page.evaluate(() => caches.keys())).toEqual([]);
+  } finally {
+    await context.setOffline(false);
   }
 });

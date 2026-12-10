@@ -472,3 +472,45 @@ it("preserva a conciliação sandbox com as duas formas de novas cobranças desa
     vi.unstubAllEnvs();
   }
 });
+
+it("registra uploads simulados, rejeita foto de outro restaurante e protege fotos secundárias", async () => {
+  const { moveCatalogEntry, saveProduct } = await import("../src/lib/catalog");
+  const { deleteMenuAsset, listMenuAssets, uploadMenuAsset } = await import("../src/lib/media");
+  const owner = await createRestaurant({ ...restaurant, slug: "galeria-teste", email: "galeria@example.test" });
+  const outsider = await createRestaurant({ ...restaurant, slug: "galeria-vizinha", email: "galeria-vizinha@example.test" });
+  const tenant = (await restaurantAccess(owner, "galeria-teste"))!.tenant.id;
+  const neighbor = (await restaurantAccess(outsider, "galeria-vizinha"))!.tenant.id;
+  const raw = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWnQAAAAASUVORK5CYII=", "base64");
+  const photo = new File([raw], "foto.png", { type: "image/png" });
+  vi.stubEnv("MEDIA_PROVIDER", "cloudinary");
+  vi.stubEnv("CLOUDINARY_CLOUD_NAME", "fixture");
+  vi.stubEnv("CLOUDINARY_API_KEY", "fixture");
+  vi.stubEnv("CLOUDINARY_API_SECRET", "fixture");
+  const provider = vi.fn<typeof fetch>().mockImplementation(async (_url, options) => {
+    const body = options?.body as FormData;
+    return Response.json({ public_id: body.get("public_id"), format: "webp", version: 1 });
+  });
+  vi.stubGlobal("fetch", provider);
+  try {
+    expect(await Promise.all([uploadMenuAsset(tenant, photo), uploadMenuAsset(tenant, photo)])).toEqual([true, true]);
+    expect(await uploadMenuAsset(neighbor, photo)).toBe(true);
+    const [first, second] = await listMenuAssets(tenant);
+    const [foreign] = await listMenuAssets(neighbor);
+    expect(first.thumbnailUrl).not.toBe(first.url);
+    const product = { name: "Pão artesanal", description: "", priceCents: 1200 };
+    expect(await saveProduct(tenant, product, undefined, [foreign.id])).toBe(false);
+    expect(await saveProduct(tenant, product, undefined, [second.id, first.id])).toBe(true);
+    const [saved] = await listProducts(tenant);
+    expect(saved).toMatchObject({ imageUrl: second.url, photoUrls: [second.url, first.url] });
+    expect(await deleteMenuAsset(tenant, first.id)).toBe(false);
+    expect(await deleteMenuAsset(neighbor, second.id)).toBe(false);
+    expect(await saveProduct(tenant, { ...product, name: "Bolo artesanal" })).toBe(true);
+    expect(await moveCatalogEntry(neighbor, "produto", saved.id, -1)).toBe(false);
+    expect(await moveCatalogEntry(tenant, "produto", saved.id, -1)).toBe(true);
+    expect((await listProducts(tenant))[0].id).toBe(saved.id);
+    expect(provider).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});

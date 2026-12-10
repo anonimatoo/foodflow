@@ -69,7 +69,7 @@ export function useCart(slug: string) {
 
 type Product = {
   id: string; name: string; description: string; priceCents: number; listPriceCents: number;
-  imageUrl: string | null; ingredients: string; stock: number | null;
+  imageUrl: string | null; photoUrls?: string[]; ingredients: string; stock: number | null;
   featured: boolean; categoryId: string | null; optionGroups: OptionGroup[]; comboItems: string[];
 };
 type Category = { id: string; name: string; parentId: string | null };
@@ -96,17 +96,18 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pr
         {categories.map((item) => <option value={item.id} key={item.id}>{item.parentId ? `${categories.find((parent) => parent.id === item.parentId)?.name} / ` : ""}{item.name}</option>)}
       </select></label>}
     </div>
+    {categories.length > 0 && <nav aria-label="Categorias do cardápio" className="category-strip">
+      <button type="button" aria-pressed={!category} onClick={() => setCategory("")}>Todas</button>
+      {categories.filter((item) => !item.parentId).map((item) => <button type="button" key={item.id}
+        aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.name}</button>)}
+    </nav>}
     {visible.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
     <ul className="menu-grid">{visible.map((product) => {
       const existing = items.find((item) => item.productId === product.id);
       const quantity = existing?.quantity ?? 0;
       const unavailable = quantity >= (product.stock ?? 20) || quantity >= 20 || (!quantity && items.length >= 40);
       return <li className="panel menu-item" key={product.id}>
-        {product.imageUrl && (
-          // The browser loads restaurant-provided photos directly.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={product.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
-        )}
+        <ProductGallery key={product.id} product={product} />
         <div>
           {product.featured && <p className="menu-tag">Em destaque</p>}
           {bestSellers.includes(product.id) && <p className="menu-tag">Entre os mais pedidos</p>}
@@ -134,6 +135,22 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pr
       <Link className="button" href={`/checkout/${slug}`}><ShoppingBag size={18} aria-hidden /> Ver carrinho · {count} {count === 1 ? "item" : "itens"}</Link>
     </div>}
   </>;
+}
+
+function ProductGallery({ product }: { product: Product }) {
+  const photos = product.photoUrls?.length ? product.photoUrls : product.imageUrl ? [product.imageUrl] : [];
+  const [position, setPosition] = useState(0);
+  if (!photos.length) return null;
+  const index = Math.min(position, photos.length - 1);
+  return <figure className="menu-product-gallery">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src={photos[index]} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+    {photos.length > 1 && <figcaption aria-label={`Fotos de ${product.name}`}>
+      <button className="button secondary" type="button" disabled={index === 0} onClick={() => setPosition(index - 1)} aria-label={`Foto anterior de ${product.name}`}>‹</button>
+      <span aria-live="polite">{index + 1} / {photos.length}</span>
+      <button className="button secondary" type="button" disabled={index === photos.length - 1} onClick={() => setPosition(index + 1)} aria-label={`Próxima foto de ${product.name}`}>›</button>
+    </figcaption>}
+  </figure>;
 }
 
 function OptionsForm({ product, unavailable, selections, add }: {

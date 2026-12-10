@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { simulateContribution } from "../src/lib/profit";
+import { priceForTargetMargin, simulateContribution } from "../src/lib/profit";
 
 const meal = { priceCents: 1500, discountCents: 100, recipeCents: 1001, portions: 3,
   packagingCents: 200, fixedFeeCents: 50, paymentBps: 250, taxBps: 500, commissionBps: 1250 };
@@ -16,4 +16,12 @@ it("recusa valores ausentes, desconto acima do preço e taxas que impossibilitam
   for (const invalid of [{ recipeCents: NaN }, { portions: 0 }, { discountCents: 2000 }, { taxBps: 10_000 }]) {
     expect(simulateContribution({ ...meal, ...invalid })).toBeUndefined();
   }
+});
+
+
+it("estima preço com margem alvo considerando taxas, desconto e arredondamento", () => {
+  const price = priceForTargetMargin(meal, 3000);
+  expect(price).toBeDefined();
+  expect(simulateContribution({ ...meal, priceCents: price! })!.marginPercent).toBeGreaterThanOrEqual(30);
+  expect(priceForTargetMargin(meal, 8500)).toBeUndefined();
 });

@@ -60,6 +60,7 @@ export const products = pgTable("products", {
   description: text().notNull(),
   priceCents: integer().notNull(),
   imageUrl: text(),
+  photoUrls: jsonb().$type<string[]>().notNull().default([]),
   categoryId: uuid(),
   ingredients: text().notNull().default(""),
   isActive: boolean().notNull().default(true),
@@ -75,6 +76,7 @@ export const products = pgTable("products", {
   index("product_tenant_idx").on(table.tenantId),
   index("product_menu_listing_idx").on(table.tenantId, table.isActive, table.sortOrder),
   foreignKey({ columns: [table.tenantId, table.categoryId], foreignColumns: [menuCategories.tenantId, menuCategories.id] }),
+  check("product_photo_limit", sql`jsonb_typeof(${table.photoUrls}) = 'array' and jsonb_array_length(${table.photoUrls}) <= 6`),
   check("product_stock_nonnegative", sql`${table.stock} >= 0`),
   check("product_promo_valid", sql`(
     (${table.promotionalPriceCents} is null and ${table.promoStartsAt} is null and ${table.promoEndsAt} is null)

@@ -28,3 +28,15 @@ export function simulateContribution(input: ProfitInput) {
     breakEvenCents: discountCents + Math.ceil(unitCostCents * 10_000 / (10_000 - rate)),
   };
 }
+
+
+export function priceForTargetMargin(input: ProfitInput, targetBps: number) {
+  const result = simulateContribution(input);
+  const sumRates = input.paymentBps + input.taxBps + input.commissionBps;
+  if (!result || !Number.isSafeInteger(targetBps) || targetBps < 0 || sumRates + targetBps >= 10_000) return;
+  const net = Math.ceil(result.unitCostCents * 10_000 / (10_000 - sumRates - targetBps));
+  // A one-cent cushion accounts for the upward rounding of transaction costs.
+  const suggested = input.discountCents + Math.ceil((result.unitCostCents + 1) * 10_000 / (10_000 - sumRates - targetBps));
+  return Math.ceil(net * sumRates / 10_000) + result.unitCostCents <= net * (10_000 - targetBps) / 10_000
+    ? input.discountCents + net : suggested;
+}

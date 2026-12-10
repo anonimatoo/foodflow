@@ -20,7 +20,7 @@ export default async function PublicMenu({ params }: { params: Promise<{ slug: s
       <RestaurantBrand name={tenant.tradeName} settings={settings} menu />
       <div className="public-menu-service">
         <StoreService settings={settings} />
-        <MenuShare slug={slug} origin={publishedAppOrigin()} />
+        <MenuShare slug={slug} origin={publishedAppOrigin()} name={tenant.tradeName} color={settings?.brandColor} />
       </div>
     </header>
     {products.length

@@ -162,6 +162,13 @@
       "when": 1796828891222,
       "tag": "0022_futuristic_adam_warlock",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796879921768,
+      "tag": "0023_fotografias_produtos",
+      "breakpoints": true
     }
   ]
 }

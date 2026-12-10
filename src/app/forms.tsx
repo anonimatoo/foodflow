@@ -2,7 +2,7 @@
 
 import type { menuCategories, products } from "@/lib/schema";
 import { promotionPickerValue, weekdays } from "@/lib/store-hours";
-import { useActionState, useRef } from "react";
+import { useActionState, useRef, useState } from "react";
 import { addCategory, login, register, registerTeamAccount, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
 
 export function AccountForm({ mode = "login" }: { mode?: "login" | "restaurant" | "team" }) {
@@ -56,11 +56,67 @@ function ImageField({ name, label, current, gallery }: {
   </fieldset>;
 }
 
+function ProductPhotos({ product, gallery }: { product?: Product; gallery: GalleryImage[] }) {
+  const [ordered, setOrdered] = useState(() => {
+    const urls = product?.photoUrls.length ? product.photoUrls : [product?.imageUrl];
+    return urls.flatMap((url) => gallery.find((image) => image.url === url)?.id ?? []);
+  });
+  const [choice, setChoice] = useState("");
+  const legacy = gallery.some((image) => image.url === product?.imageUrl) ? "" : product?.imageUrl ?? "";
+  function move(from: number, to: number) {
+    setOrdered((previous) => {
+      const next = [...previous];
+      const [id] = next.splice(from, 1);
+      next.splice(to, 0, id);
+      return next;
+    });
+  }
+  return <fieldset className="promotion-fields">
+    <legend>Fotos do produto</legend>
+    <input type="hidden" name="photoOrder" value="1" />
+    {ordered.map((id) => <input key={id} type="hidden" name="photoId" value={id} />)}
+    {gallery.length > 0 && <>
+      <ol className="product-photo-list">{ordered.map((id, index) => {
+        const image = gallery.find((entry) => entry.id === id);
+        return image && <li key={id}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image.url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+          <div>
+            <strong>{index === 0 ? "Foto principal" : `Foto ${index + 1}`}</strong>
+            <div className="actions">
+              {index > 0 && <button className="button secondary" type="button" onClick={() => move(index, 0)}>Tornar principal</button>}
+              <button className="button secondary" type="button" disabled={index === 0} onClick={() => move(index, index - 1)} aria-label={`Subir foto ${index + 1}`}>Subir</button>
+              <button className="button secondary" type="button" disabled={index === ordered.length - 1} onClick={() => move(index, index + 1)} aria-label={`Descer foto ${index + 1}`}>Descer</button>
+              <button className="button secondary" type="button" onClick={() => setOrdered((previous) => previous.filter((item) => item !== id))} aria-label={`Remover foto ${index + 1} do produto`}>Remover</button>
+            </div>
+          </div>
+        </li>;
+      })}</ol>
+      <label>Escolher da galeria<select value={choice} onChange={(event) => setChoice(event.target.value)}>
+        <option value="">Selecione uma foto</option>
+        {gallery.filter((image) => !ordered.includes(image.id)).map((image) =>
+          <option key={image.id} value={image.id}>{image.url.split("/").at(-1)?.slice(0, 24)} · {new Intl.DateTimeFormat("pt-BR").format(image.createdAt)}</option>)}
+      </select></label>
+      <button className="button secondary" type="button" disabled={!choice || ordered.length >= 6} onClick={() => {
+        setOrdered((previous) => [...previous, choice]); setChoice("");
+      }}>Adicionar foto</button>
+      <small>{ordered.length} de 6 fotos. A primeira aparece na lista do cardápio.</small>
+    </>}
+    <details open={!gallery.length}>
+      <summary>Usar imagem externa</summary>
+      <label>URL HTTPS<input name="imageUrl" type="url" maxLength={1024} defaultValue={legacy} /></label>
+    </details>
+  </fieldset>;
+}
+
 export function ProductForm({ slug, categories, product, gallery = [] }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[] }) {
   const [state, action, pending] = useActionState(updateCatalogProduct.bind(null, slug, product?.id ?? null), {});
   return <form action={action} className="form">
+    <fieldset className="promotion-fields"><legend>Informações principais</legend>
     <label>Nome<input name="name" required minLength={2} maxLength={100} defaultValue={product?.name} /></label>
     <label>Descrição<textarea name="description" maxLength={500} rows={3} defaultValue={product?.description} /></label>
+    </fieldset>
+    <fieldset className="promotion-fields"><legend>Receita e opções</legend>
     <label>Ingredientes<textarea name="ingredients" maxLength={500} rows={2} defaultValue={product?.ingredients} /></label>
     <label>Opções, tamanhos, sabores e adicionais
       <small>Uma opção por linha. Use escolha | Tamanho | Grande | 5,00 para uma escolha obrigatória por grupo, ou adicional | Extras | Queijo | 3,00 para adicionais opcionais.</small>
@@ -71,8 +127,9 @@ export function ProductForm({ slug, categories, product, gallery = [] }: { slug:
     <label>Itens inclusos no combo<small>Um componente por linha. Controle o estoque pelo próprio combo.</small>
       <textarea name="comboItems" maxLength={1000} rows={2} defaultValue={product?.comboItems.join("\n")} />
     </label>
+    </fieldset>
+    <fieldset className="promotion-fields"><legend>Preço e estoque</legend>
     <label>Preço em reais<input name="price" inputMode="decimal" placeholder="32,90" required defaultValue={priceValue(product?.priceCents)} /></label>
-    <ImageField name="imageUrl" label="Foto principal" current={product?.imageUrl} gallery={gallery} />
     <label>Categoria<select aria-label="Categoria" name="categoryId" defaultValue={product?.categoryId ?? ""}>
       <option value="">Sem categoria</option>
       {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.parentId ? `${categories.find((parent) => parent.id === cat.parentId)?.name} / ` : ""}{cat.name}</option>)}
@@ -81,6 +138,8 @@ export function ProductForm({ slug, categories, product, gallery = [] }: { slug:
     <label>Estoque<small>Deixe em branco para disponibilidade sem limite de unidades.</small><input type="number" name="stock" min={0} max={999999} defaultValue={product?.stock ?? ""} /></label>
     <label className="check-label"><input name="isActive" type="checkbox" defaultChecked={product?.isActive ?? true} /> Publicar produto</label>
     <label className="check-label"><input name="featured" type="checkbox" defaultChecked={product?.featured} /> Destacar no cardápio</label>
+    </fieldset>
+    <ProductPhotos product={product} gallery={gallery} />
     <fieldset className="promotion-fields"><legend>Promoção agendada</legend>
       <label>Preço promocional<input name="promotionalPrice" inputMode="decimal" defaultValue={priceValue(product?.promotionalPriceCents)} /></label>
       <label>Início (horário de São Paulo)<input type="datetime-local" step="1" name="promoStartsAt" defaultValue={promotionPickerValue(product?.promoStartsAt)} /></label>
@@ -89,6 +148,7 @@ export function ProductForm({ slug, categories, product, gallery = [] }: { slug:
     {state.error && <p className="error" role="alert">{state.error}</p>}
     {state.message && <p role="status">{state.message}</p>}
     <button className="button" disabled={pending}>{pending ? "Salvando…" : product ? "Salvar produto" : "Cadastrar produto"}</button>
+    {!product?.isActive && <button className="button secondary" name="preview" value="draft" disabled={pending}>Salvar rascunho e abrir prévia</button>}
   </form>;
 }
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Clock, PackageOpen, ReceiptText, ShoppingBag, TriangleAlert, Wallet } from "lucide-react";
 import { mayEditMenu } from "@/lib/access";
+import { catalogIngredientCosts, catalogSalesInsights } from "@/lib/catalog-insights";
 import { listCategories } from "@/lib/catalog";
 import { listProducts, restaurantSettings } from "@/lib/menu";
 import { listMenuAssets } from "@/lib/media";
@@ -11,7 +12,7 @@ import { workspaceAccess } from "./workspace-access";
 import { CatalogCsvForm } from "../../catalog-csv-form";
 import { BudgetSettings } from "../../budget-settings";
 import { WhatsAppGuide } from "../../whatsapp-guide";
-import { copyCatalogProduct } from "../../actions";
+import { copyCatalogProduct, reorderCatalog } from "../../actions";
 import { MercadoPagoSettings } from "../../mercado-pago-settings";
 import { BrandingForm, CategoryForm, ProductForm, QuickProductForm, ServiceForm } from "../../forms";
 
@@ -59,7 +60,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
     </>;
   }
   if (section !== "catalogo") {
-    const overview = canEdit ? await restaurantOverview(access.tenant.id) : null;
+    const [overview, sales] = canEdit ? await Promise.all([restaurantOverview(access.tenant.id), catalogSalesInsights(access.tenant.id)]) : [null, null];
     const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", timeZone: "America/Sao_Paulo" }).format(new Date());
     return <>
       <header className="workspace-page-heading overview-heading">
@@ -95,27 +96,48 @@ export default async function RestaurantPanel({ params, searchParams }: {
               <div><dt>Registros de desperdício</dt><dd>{overview.wastes}</dd></div></dl>
           </section>
         </div>
+        {sales && <div className="overview-panels">
+          <section className="panel overview-finance"><h2>Vendas por categoria</h2><p>Unidades pagas no mês, pela categoria atual do produto.</p>
+            {sales.categories.length ? <dl>{sales.categories.map((row, index) => <div key={index}><dt>{row.name}</dt><dd>{row.units} un.</dd></div>)}</dl>
+              : <p>Sem vendas confirmadas no período.</p>}
+          </section>
+          <section className="panel overview-finance"><h2>Sugestões de combos</h2><p>Produtos comprados juntos em pelo menos dois pedidos pagos no mês.</p>
+            {sales.pairs.length ? <dl>{sales.pairs.map((pair, index) => <div key={index}><dt>{pair.first} + {pair.second}</dt><dd>{pair.orders} pedidos</dd></div>)}</dl>
+              : <p>As sugestões aparecem quando houver compras em conjunto suficientes.</p>}
+          </section>
+        </div>}
         <section className="overview-guide panel"><div><h2>Configuração do restaurante</h2><p>Organize a identidade, os horários e o primeiro cardápio.</p></div>
           <Link className="button secondary" href={base + "?secao=guia"}>Acompanhar configuração</Link></section>
       </> : <section className="panel"><h2>Visão geral</h2><p>Abra os módulos disponíveis para sua função pelo menu.</p></section>}
     </>;
   }
 
-  const [products, categories, assets] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id), listMenuAssets(access.tenant.id)]);
+  const [products, categories, assets, ingredientCosts] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id), listMenuAssets(access.tenant.id), catalogIngredientCosts(access.tenant.id)]);
   const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
   return <>
     <header className="workspace-page-heading"><h1>Produtos e categorias</h1><p>Organize o catálogo e prepare novos produtos para o cardápio.</p></header>
     <div className="panel-grid">
       <section className="panel"><h2>Produtos</h2>
-        {products.length ? <ul className="product-list">{products.map((product) =>
-          <li key={product.id} className="admin-product">
+        {products.length ? <ul className="product-list">{products.map((product) => {
+          const cost = ingredientCosts.get(product.id);
+          const margin = cost === undefined ? undefined : (product.priceCents - cost) * 100 / product.priceCents;
+          return <li key={product.id} className="admin-product">
             <div className="heading"><span>{product.name}{!product.isActive && " · Não publicado"}</span><strong>{formatPrice(product.priceCents)}</strong></div>
+            {cost !== undefined && <small className={margin! < 0 ? "error" : undefined}>
+              Ingredientes {formatPrice(cost)} por porção · Margem sobre ingredientes {margin!.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%
+            </small>}
+            <form className="catalog-move" action={reorderCatalog.bind(null, slug, "produto", product.id)}>
+              <button type="submit" name="direction" value="up" className="button secondary" aria-label={`Subir produto ${product.name}`}>↑</button>
+              <button type="submit" name="direction" value="down" className="button secondary" aria-label={`Descer produto ${product.name}`}>↓</button>
+            </form>
+            <Link href={base + "/rentabilidade?produto=" + product.id}>Simular preço e custos</Link>
             {canEdit && <details><summary>Editar {product.name}</summary>
               <QuickProductForm key={`${product.priceCents}-${product.isActive}`} slug={slug} product={product} />
               <ProductForm key={JSON.stringify(product)} slug={slug} product={product} categories={categories} gallery={gallery} />
               <form action={copyCatalogProduct.bind(null, slug, product.id)}><button className="button secondary">Duplicar como rascunho</button></form>
             </details>}
-          </li>)}</ul>
+          </li>;
+        })}</ul>
           : <div className="empty"><PackageOpen size={30} aria-hidden /><p>Nenhum produto cadastrado.</p></div>}
       </section>
       {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} /></section>}
@@ -125,6 +147,15 @@ export default async function RestaurantPanel({ params, searchParams }: {
       <div className="actions"><a href={`/painel/${slug}/catalogo.csv?modelo`}>Baixar modelo CSV</a><a href={`/painel/${slug}/catalogo.csv`}>Exportar produtos</a></div>
       <CatalogCsvForm slug={slug} />
     </section>}
-    {canEdit && <section className="panel branding-panel"><h2>Categorias</h2><CategoryForm slug={slug} categories={categories} /></section>}
+    {canEdit && <section className="panel branding-panel"><h2>Categorias</h2>
+      <ol className="category-order">{categories.map((category) => <li key={category.id}>
+        <span>{category.parentId ? `${categories.find((parent) => parent.id === category.parentId)?.name ?? ""} / ` : ""}{category.name}</span>
+        <form className="catalog-move" action={reorderCatalog.bind(null, slug, "categoria", category.id)}>
+          <button type="submit" name="direction" value="up" className="button secondary" aria-label={`Subir categoria ${category.name}`}>↑</button>
+          <button type="submit" name="direction" value="down" className="button secondary" aria-label={`Descer categoria ${category.name}`}>↓</button>
+        </form>
+      </li>)}</ol>
+      <CategoryForm slug={slug} categories={categories} />
+    </section>}
   </>;
 }

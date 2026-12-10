@@ -6,7 +6,13 @@ import { testPostgres } from "./postgres";
 const pg = await testPostgres();
 const port = 3197;
 const url = `http://127.0.0.1:${port}`;
-const env = { ...process.env, DATABASE_URL: pg.url, FOODFLOW_E2E_URL: url, CART_RECOVERY_KEY: randomBytes(32).toString("hex") };
+const env = {
+  ...process.env,
+  MEDIA_PROVIDER: "cloudinary",
+  CLOUDINARY_CLOUD_NAME: "fixture",
+  CLOUDINARY_API_KEY: "fixture",
+  CLOUDINARY_API_SECRET: "fixture",
+  DATABASE_URL: pg.url, FOODFLOW_E2E_URL: url, CART_RECOVERY_KEY: randomBytes(32).toString("hex") };
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", String(port)], { env, stdio: "inherit" });
 
 async function waitForNext(server: ChildProcess) {

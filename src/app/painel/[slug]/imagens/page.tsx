@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
 import { listMenuAssets, mediaConfig } from "@/lib/media";
 import { requireUser } from "@/lib/session";
-import { MediaForm } from "./forms";
+import { MediaForm, PhotoUpload } from "./forms";
 
 export default async function Images({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -14,11 +14,12 @@ export default async function Images({ params }: { params: Promise<{ slug: strin
   return <section className="menu">
     <Link href={`/painel/${slug}`}>Voltar ao painel</Link>
     <h1>Galeria de imagens</h1>
-    {enabled ? <MediaForm slug={slug} /> : <p>O armazenamento de imagens ainda não foi configurado. O cardápio aceita URLs HTTPS.</p>}
-    <ul className="menu-grid">{assets.map((asset) => <li key={asset.id} className="panel menu-item">
+    <p>{assets.length} de 40 imagens do restaurante.</p>
+    {enabled ? <PhotoUpload slug={slug} /> : <p>O armazenamento de imagens ainda não foi configurado. O cardápio aceita URLs HTTPS.</p>}
+    <ul className="menu-grid">{assets.map((asset, index) => <li key={asset.id} className="panel menu-item">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={asset.thumbnailUrl} alt="" loading="lazy" />
-      <div><label>URL para usar no cardápio<input readOnly value={asset.url} /></label>{enabled && <MediaForm slug={slug} id={asset.id} />}</div>
+      <div><h2>Imagem {assets.length - index}</h2>{enabled && <MediaForm slug={slug} id={asset.id} />}</div>
     </li>)}</ul>
   </section>;
 }

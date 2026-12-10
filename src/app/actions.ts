@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { authenticate, createRestaurant, createTeamAccount } from "@/lib/accounts";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
-import { createCategory, duplicateProduct, quickProduct, saveProduct } from "@/lib/catalog";
+import { moveCatalogEntry, createCategory, duplicateProduct, quickProduct, saveProduct } from "@/lib/catalog";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { tenantSettings } from "@/lib/schema";
@@ -72,19 +72,22 @@ export async function updateCatalogProduct(slug: string, productId: string | nul
     const tenantId = await editableTenant(slug);
     if (productId && !z.uuid().safeParse(productId).success) notFound();
     const fields = Object.fromEntries(form);
+    const openPreview = form.get("preview") === "draft";
     const input = catalogProductInput.safeParse({
-      ...fields, isActive: form.has("isActive"), featured: form.has("featured"),
+      ...fields, isActive: !openPreview && form.has("isActive"), featured: form.has("featured"),
       promoStartsAt: promotionPickerIso(fields.promoStartsAt), promoEndsAt: promotionPickerIso(fields.promoEndsAt),
     });
-    if (!input.success) return { error: "Revise os dados, o valor e o período da promoção." };
+    const photoIds = z.array(z.uuid()).max(6).refine((ids) => new Set(ids).size === ids.length).safeParse(form.getAll("photoId"));
+    if (!input.success || !photoIds.success) return { error: "Revise os dados, as fotos, o valor e o período da promoção." };
     advance("persistência");
     const { price, promotionalPrice, imageUrl, ...details } = input.data;
     const saved = await saveProduct(tenantId, {
       ...details, priceCents: price, promotionalPriceCents: promotionalPrice, imageUrl: imageUrl || null,
-    }, productId ?? undefined);
+    }, productId ?? undefined, form.has("photoOrder") ? photoIds.data : undefined);
     if (!saved) return { error: "Produto ou categoria indisponível neste restaurante." };
     advance("revalidação");
     refreshMenu(slug);
+    if (openPreview) redirect(`/painel/${slug}/previa`);
     return { message: productId ? "Produto atualizado." : "Produto cadastrado." };
   });
 }
@@ -153,4 +156,13 @@ export async function saveService(slug: string, _: FormState, form: FormData): P
     .onConflictDoUpdate({ target: tenantSettings.tenantId, set: details });
   refreshMenu(slug);
   return { message: "Atendimento atualizado." };
+}
+
+
+export async function reorderCatalog(slug: string, kind: "produto" | "categoria", id: string, form: FormData) {
+  const tenantId = await editableTenant(slug);
+  const direction = form.get("direction");
+  if (!z.uuid().safeParse(id).success || (direction !== "up" && direction !== "down") ||
+      (kind !== "produto" && kind !== "categoria")) notFound();
+  if (await moveCatalogEntry(tenantId, kind, id, direction === "up" ? -1 : 1)) refreshMenu(slug);
 }
