@@ -5,7 +5,7 @@ import { mayEditMenu } from "@/lib/access";
 import { catalogIngredientCosts, catalogSalesInsights } from "@/lib/catalog-insights";
 import { listCategories } from "@/lib/catalog";
 import { listProducts, restaurantSettings } from "@/lib/menu";
-import { listMenuAssets } from "@/lib/media";
+import { listMenuAssets, mediaAvailability } from "@/lib/media";
 import { formatPrice } from "@/lib/money";
 import { restaurantOverview } from "@/lib/restaurant-overview";
 import { workspaceAccess } from "./workspace-access";
@@ -114,6 +114,8 @@ export default async function RestaurantPanel({ params, searchParams }: {
 
   const [products, categories, assets, ingredientCosts] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id), listMenuAssets(access.tenant.id), catalogIngredientCosts(access.tenant.id)]);
   const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
+  const media = mediaAvailability();
+  const uploadUnavailable = media.available ? undefined : media.detail;
   return <>
     <header className="workspace-page-heading"><h1>Produtos e categorias</h1><p>Organize o catálogo e prepare novos produtos para o cardápio.</p></header>
     <div className="panel-grid">
@@ -133,14 +135,14 @@ export default async function RestaurantPanel({ params, searchParams }: {
             <Link href={base + "/rentabilidade?produto=" + product.id}>Simular preço e custos</Link>
             {canEdit && <details><summary>Editar {product.name}</summary>
               <QuickProductForm key={`${product.priceCents}-${product.isActive}`} slug={slug} product={product} />
-              <ProductForm key={JSON.stringify(product)} slug={slug} product={product} categories={categories} gallery={gallery} />
+              <ProductForm key={JSON.stringify(product)} slug={slug} product={product} categories={categories} gallery={gallery} uploadUnavailable={uploadUnavailable} />
               <form action={copyCatalogProduct.bind(null, slug, product.id)}><button className="button secondary">Duplicar como rascunho</button></form>
             </details>}
           </li>;
         })}</ul>
           : <div className="empty"><PackageOpen size={30} aria-hidden /><p>Nenhum produto cadastrado.</p></div>}
       </section>
-      {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} /></section>}
+      {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} uploadUnavailable={uploadUnavailable} /></section>}
     </div>
     {canEdit && <section className="panel branding-panel">
       <h2>Importar e exportar produtos</h2>

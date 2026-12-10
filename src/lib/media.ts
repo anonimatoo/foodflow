@@ -3,19 +3,36 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { imageSize } from "image-size";
 import { z } from "zod";
 import { deleteNeonObject, neonObjectUrl, neonStorageConfig, uploadNeonObject } from "./neon-storage";
-import { db } from "./db";
+import { db, workerContext } from "./db";
 import { menuAssets, orderItems, products, tenantSettings } from "./schema";
 
 const maxBytes = 768 * 1024;
 const maxPixels = 12_000_000;
 
-export function mediaConfig() {
-  if (process.env.MEDIA_PROVIDER === "neon") return neonStorageConfig();
-  return cloudinaryConfig();
+function mediaEnvironment() {
+  const bindings = workerContext()?.env as Record<string, unknown> | undefined;
+  const env = { ...process.env };
+  for (const key of ["MEDIA_PROVIDER", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET",
+    "FOODFLOW_ENVIRONMENT", "NEON_STORAGE_ENDPOINT", "NEON_STORAGE_BUCKET", "NEON_STORAGE_ACCESS_KEY_ID",
+    "NEON_STORAGE_SECRET_ACCESS_KEY", "NEON_HOMOLOGATION_BRANCH_ID"]) {
+    if (typeof bindings?.[key] === "string") env[key] = bindings[key];
+  }
+  return env;
 }
 
-function cloudinaryConfig() {
-  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
+export function mediaConfig(env = mediaEnvironment()) {
+  return env.MEDIA_PROVIDER === "neon" ? neonStorageConfig(env) : cloudinaryConfig(env);
+}
+
+export function mediaAvailability(env = mediaEnvironment()) {
+  if (mediaConfig(env)) return { available: true as const };
+  return { available: false as const, detail: env.MEDIA_PROVIDER === "neon"
+    ? "O armazenamento Neon não está disponível nesta implantação. A galeria existente continua acessível."
+    : "O recurso de envio Cloudinary não está disponível nesta implantação. A galeria existente continua acessível." };
+}
+
+function cloudinaryConfig(env = mediaEnvironment()) {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = env;
   if (!CLOUDINARY_CLOUD_NAME || !/^[a-z0-9-]{1,80}$/.test(CLOUDINARY_CLOUD_NAME) || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) return;
   return { cloud: CLOUDINARY_CLOUD_NAME, key: CLOUDINARY_API_KEY, secret: CLOUDINARY_API_SECRET };
 }
@@ -70,14 +87,15 @@ export async function orderedPhotoUrls(tx: MediaTransaction, tenantId: string, i
 }
 
 export async function uploadMenuAsset(tenantId: string, file: File) {
-  if (!mediaConfig() || !await validateMenuPhoto(file)) return false;
+  const env = mediaEnvironment();
+  if (!mediaConfig(env) || !await validateMenuPhoto(file)) return false;
   return withMediaLock(tenantId, async (tx) => {
     const assets = await tx.select({ id: menuAssets.id }).from(menuAssets).where(eq(menuAssets.tenantId, tenantId)).limit(40);
     if (assets.length >= 40) return false;
     const id = randomUUID();
     const publicId = `foodflow/${tenantId}/${id}`;
-    if (process.env.MEDIA_PROVIDER === "neon") {
-      const storage = neonStorageConfig();
+    if (env.MEDIA_PROVIDER === "neon") {
+      const storage = neonStorageConfig(env);
       if (!storage) return false;
       const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
       const object = `${publicId}.${extension}`;
@@ -88,25 +106,27 @@ export async function uploadMenuAsset(tenantId: string, file: File) {
         await deleteNeonObject(storage, object).catch(() => {});
         throw new Error("Falha ao registrar a imagem Neon.");
       }
-      return true;
+      return { id, url, createdAt: new Date() };
     }
-    const config = cloudinaryConfig();
+    const config = cloudinaryConfig(env);
     if (!config) return false;
     const value = await cloudinaryRequest(config, "upload", {
       public_id: publicId, overwrite: "false", format: "webp", transformation: "c_limit,w_1600,h_1600,q_auto:good",
     }, file);
+    let url: string;
     try {
       const info = z.object({ public_id: z.literal(publicId), format: z.literal("webp"), version: z.number().int().positive() }).parse(value);
       const origin = `https://res.cloudinary.com/${config.cloud}/image/upload`;
+      url = `${origin}/v${info.version}/${publicId}.webp`;
       await tx.insert(menuAssets).values({
-        id, tenantId, publicId, url: `${origin}/v${info.version}/${publicId}.webp`,
+        id, tenantId, publicId, url,
         thumbnailUrl: `${origin}/c_fill,w_320,h_180,q_auto/v${info.version}/${publicId}.webp`,
       });
     } catch {
       await cloudinaryRequest(config, "destroy", { public_id: publicId, invalidate: "true" }).catch(() => {});
       throw new Error("Falha ao registrar a imagem.");
     }
-    return true;
+    return { id, url, createdAt: new Date() };
   });
 }
 
@@ -123,7 +143,7 @@ export async function deleteMenuAsset(tenantId: string, id: string) {
       or(...urls.map((url) => eq(orderItems.imageUrl, url))))).limit(1);
     if (product.length || brand.length || pastItem.length) return false;
     if (asset.publicId.startsWith("neon:")) {
-      const storage = neonStorageConfig();
+      const storage = neonStorageConfig(mediaEnvironment());
       const object = asset.publicId.slice(5);
       if (!storage || !object.startsWith(`foodflow/${tenantId}/`) || neonObjectUrl(storage, object) !== asset.url ||
           !await deleteNeonObject(storage, object)) return false;

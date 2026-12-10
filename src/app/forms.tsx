@@ -2,6 +2,7 @@
 
 import type { menuCategories, products } from "@/lib/schema";
 import { promotionPickerValue, weekdays } from "@/lib/store-hours";
+import { PhotoUpload } from "./painel/[slug]/imagens/forms";
 import { useActionState, useRef, useState } from "react";
 import { addCategory, login, register, registerTeamAccount, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
 
@@ -56,7 +57,11 @@ function ImageField({ name, label, current, gallery }: {
   </fieldset>;
 }
 
-function ProductPhotos({ product, gallery }: { product?: Product; gallery: GalleryImage[] }) {
+function ProductPhotos({ slug, product, gallery: existingGallery, uploadUnavailable }: {
+  slug: string; product?: Product; gallery: GalleryImage[]; uploadUnavailable?: string;
+}) {
+  const [uploaded, setUploaded] = useState<GalleryImage[]>([]);
+  const gallery = [...existingGallery, ...uploaded.filter((asset) => !existingGallery.some((existing) => existing.id === asset.id))];
   const [ordered, setOrdered] = useState(() => {
     const urls = product?.photoUrls.length ? product.photoUrls : [product?.imageUrl];
     return urls.flatMap((url) => gallery.find((image) => image.url === url)?.id ?? []);
@@ -73,6 +78,13 @@ function ProductPhotos({ product, gallery }: { product?: Product; gallery: Galle
   }
   return <fieldset className="promotion-fields">
     <legend>Fotos do produto</legend>
+    <details>
+      <summary className="button secondary">Adicionar fotografias</summary>
+      <PhotoUpload slug={slug} unavailable={uploadUnavailable} limit={6 - ordered.length} onUploaded={(photo) => {
+        setUploaded((current) => [...current, photo]);
+        setOrdered((current) => [...current, photo.id].slice(0, 6));
+      }} />
+    </details>
     <input type="hidden" name="photoOrder" value="1" />
     {ordered.map((id) => <input key={id} type="hidden" name="photoId" value={id} />)}
     {gallery.length > 0 && <>
@@ -109,7 +121,7 @@ function ProductPhotos({ product, gallery }: { product?: Product; gallery: Galle
   </fieldset>;
 }
 
-export function ProductForm({ slug, categories, product, gallery = [] }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[] }) {
+export function ProductForm({ slug, categories, product, gallery = [], uploadUnavailable }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[]; uploadUnavailable?: string }) {
   const [state, action, pending] = useActionState(updateCatalogProduct.bind(null, slug, product?.id ?? null), {});
   return <form action={action} className="form">
     <fieldset className="promotion-fields"><legend>Informações principais</legend>
@@ -139,7 +151,7 @@ export function ProductForm({ slug, categories, product, gallery = [] }: { slug:
     <label className="check-label"><input name="isActive" type="checkbox" defaultChecked={product?.isActive ?? true} /> Publicar produto</label>
     <label className="check-label"><input name="featured" type="checkbox" defaultChecked={product?.featured} /> Destacar no cardápio</label>
     </fieldset>
-    <ProductPhotos product={product} gallery={gallery} />
+    <ProductPhotos slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} />
     <fieldset className="promotion-fields"><legend>Promoção agendada</legend>
       <label>Preço promocional<input name="promotionalPrice" inputMode="decimal" defaultValue={priceValue(product?.promotionalPriceCents)} /></label>
       <label>Início (horário de São Paulo)<input type="datetime-local" step="1" name="promoStartsAt" defaultValue={promotionPickerValue(product?.promoStartsAt)} /></label>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { changeMenuImage } from "../../../media-actions";
+import { changeMenuImage, type UploadedPhoto } from "../../../media-actions";
 
 const formats = "image/png,image/jpeg,image/webp";
 const maxOutput = 768 * 1024;
@@ -31,7 +31,7 @@ async function preparePhoto(photo: Photo) {
   } finally { bitmap.close(); }
 }
 
-export function PhotoUpload({ slug }: { slug: string }) {
+export function PhotoUpload({ slug, unavailable, limit = batchLimit, onUploaded }: { slug: string; unavailable?: string; limit?: number; onUploaded?: (photo: UploadedPhoto) => void }) {
   const camera = useRef<HTMLInputElement>(null);
   const urls = useRef(new Set<string>());
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -52,7 +52,7 @@ export function PhotoUpload({ slug }: { slug: string }) {
   function select(files: FileList | null) {
     if (progress !== null || !files?.length) return;
     const valid = [...files].filter((file) => formats.split(",").includes(file.type) && file.size > 0 && file.size <= 15 * 1024 * 1024);
-    const room = batchLimit - photos.length;
+    const room = Math.max(0, Math.min(batchLimit, limit) - photos.length);
     setError(valid.length !== files.length || valid.length > room
       ? "Selecione até 6 imagens JPEG, PNG ou WebP de até 15 MB por lote." : "");
     const selected = valid.slice(0, room).map((file) => {
@@ -69,7 +69,7 @@ export function PhotoUpload({ slug }: { slug: string }) {
   }
 
   async function upload() {
-    if (!photos.length || progress !== null) return;
+    if (!photos.length || photos.length > limit || unavailable || progress !== null) return;
     setProgress(0);
     setTotal(photos.length);
     setError("");
@@ -83,7 +83,8 @@ export function PhotoUpload({ slug }: { slug: string }) {
         const form = new FormData();
         form.set("image", file);
         const result = await changeMenuImage(slug, {}, form);
-        if (result.error) throw new Error(result.error);
+        if (!result.photo) throw new Error(result.error ?? "O serviço de imagens está indisponível. Tente novamente.");
+        onUploaded?.(result.photo);
         removeUrl(photo.url);
       } catch (cause) {
         remaining.push(photo);
@@ -102,7 +103,9 @@ export function PhotoUpload({ slug }: { slug: string }) {
   }
 
   return <section className="photo-upload" aria-label="Enviar fotografias">
-    <fieldset disabled={progress !== null} className="photo-upload">
+    {unavailable && <p role="status">{unavailable}</p>}
+    {!unavailable && limit === 0 && <p>Limite de fotos deste produto atingido.</p>}
+    <fieldset disabled={progress !== null || Boolean(unavailable) || limit === 0} className="photo-upload">
       <legend>Adicionar fotos à galeria</legend>
       <div className="photo-drop" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
         event.preventDefault();
@@ -135,7 +138,7 @@ export function PhotoUpload({ slug }: { slug: string }) {
           removeUrl(photo.url); setPhotos((current) => current.filter((item) => item.url !== photo.url));
         }}>Remover do lote</button>
       </li>)}</ul>
-      <button type="button" className="button" disabled={!photos.length || progress !== null} onClick={() => void upload()}>Enviar fotos</button>
+      <button type="button" className="button" disabled={!photos.length || photos.length > limit || progress !== null} onClick={() => void upload()}>Enviar fotos</button>
     </fieldset>
     {progress !== null && <><progress aria-label="Progresso dos envios" value={progress} max={total} /><p role="status">{progress} de {total} fotos processadas.</p></>}
     {report && <p role="status">{report}</p>}

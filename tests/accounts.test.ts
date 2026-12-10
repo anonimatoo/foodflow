@@ -492,8 +492,8 @@ it("registra uploads simulados, rejeita foto de outro restaurante e protege foto
   });
   vi.stubGlobal("fetch", provider);
   try {
-    expect(await Promise.all([uploadMenuAsset(tenant, photo), uploadMenuAsset(tenant, photo)])).toEqual([true, true]);
-    expect(await uploadMenuAsset(neighbor, photo)).toBe(true);
+    expect(await Promise.all([uploadMenuAsset(tenant, photo), uploadMenuAsset(tenant, photo)])).toEqual([expect.objectContaining({ id: expect.any(String) }), expect.objectContaining({ id: expect.any(String) })]);
+    expect(await uploadMenuAsset(neighbor, photo)).toMatchObject({ id: expect.any(String) });
     const [first, second] = await listMenuAssets(tenant);
     const [foreign] = await listMenuAssets(neighbor);
     expect(first.thumbnailUrl).not.toBe(first.url);
