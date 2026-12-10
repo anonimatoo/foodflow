@@ -28,3 +28,7 @@ O estoque disponível desconta os pedidos pendentes dentro do prazo. A confirma�
 ## Recomendações no cardápio
 
 A consulta usa somente as tabelas existentes de pedidos, pagamentos, itens e produtos. O histórico de compras é filtrado por estabelecimento, aprovação de pagamento e estado operacional elegível. O resultado público contém IDs de produtos e suporte agregado. A reformulação do consumidor não introduz migrações.
+
+## Conta do consumidor
+
+A migração aditiva `0026_contas_consumidor` cria conta, sessão, endereço, favorito e vínculo com pedidos. As referências compostas exigem o mesmo estabelecimento. A coluna `orders.consumer_private` preserva acesso restrito mesmo após a exclusão do perfil. Pedidos anteriores conservam o comportamento de visitante e não são associados por e-mail. A migração concede privilégios mínimos nas cinco tabelas quando o papel de homologação já existe. Em um banco recém-criado, aplique a matriz de permissões atual ao provisionar o papel.

@@ -486,6 +486,12 @@ test("Smart Import lê XLSX no navegador, revisa o lote e desfaz rascunhos", asy
   if (process.env.FOODFLOW_SCREENSHOT_DIR) {
     await page.locator(".smart-import").screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/smart-import.png` });
   }
+  await page.getByText("Corrigir produto 1", { exact: true }).click();
+  await page.getByLabel("Preço em reais do registro 1").fill("39,90");
+  await page.getByLabel("Descrição do registro 1").fill("Descrição revisada");
+  await page.getByRole("button", { name: "Importar rascunhos" }).click();
+  await expect(page.getByText("Correções conferidas. Confirme a importação dos rascunhos.")).toBeVisible();
+  await expect(page.getByText("Risoto de abóbora · Não publicado")).toHaveCount(0);
   await page.getByRole("button", { name: "Importar rascunhos" }).click();
   await expect(page.getByText("Risoto de abóbora · Não publicado")).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
@@ -750,4 +756,127 @@ test("busca categorias, recomenda compras do próprio cardápio e recalcula o ca
   await page.getByLabel("Receber pedido").selectOption("delivery");
   await expect(page.getByLabel("Total do pedido")).toHaveText(/30,00/);
   await expect(page.getByText("Pedidos e pagamentos online ainda estão indisponíveis neste checkout.")).toBeVisible();
+});
+
+test("conta do consumidor recupera acesso, guarda endereço e protege pedidos e favoritos", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const slug = "cantina-conta-demo";
+  const otherSlug = "cantina-outra-demo";
+  const email = "cliente-ficticio@example.test";
+  const nextPassword = "nova-senha-local-de-teste";
+  const base = `/cardapio/${slug}`;
+  const accessPath = base + "/conta/acesso";
+  await register(page, slug, "Cantina Conta Demonstração");
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  let orderId: string;
+  try {
+    const { rows: [shop] } = await db.query("select id from tenants where slug = $1", [slug]);
+    await db.query("insert into tenants (slug, trade_name, legal_name, cnpj) values ($1, 'Outra loja', 'Outra loja', '11222333000181')", [otherSlug]);
+    const { rows: [product] } = await db.query(`insert into products (tenant_id, name, description, price_cents, promotional_price_cents, promo_starts_at, promo_ends_at)
+      values ($1, 'Combo Demonstração', '', 3000, 2500, now() - interval '1 hour', now() + interval '1 day') returning id`, [shop.id]);
+    await db.query("insert into products (tenant_id, name, description, price_cents) values ($1, 'Suco Demonstração', '', 800)", [shop.id]);
+    await db.query("update products set image_url = '/premium-kitchen.webp' where id = $1", [product.id]);
+    await db.query("insert into tenant_settings (tenant_id, banner_url) values ($1, '/premium-kitchen.webp')", [shop.id]);
+    await page.goto(base);
+    await expect(page.getByRole("heading", { name: "Combo Demonstração" })).toBeVisible();
+    await page.getByRole("button", { name: "Ofertas do cardápio" }).click();
+    await expect(page.getByRole("heading", { name: "Suco Demonstração" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Minha conta", exact: true }).click();
+    await expect(page).toHaveURL(accessPath);
+    await page.getByRole("link", { name: "Criar conta", exact: true }).click();
+    await page.getByLabel("Nome", { exact: true }).fill("Cliente Demonstração");
+    await page.getByLabel("E-mail", { exact: true }).fill(email);
+    await page.getByLabel("Senha", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Cadastrar", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Guarde seu código de recuperação" })).toBeVisible();
+    const code = await page.getByLabel("Código de recuperação").inputValue();
+    expect(code.length).toBe(64);
+    await page.getByRole("link", { name: "Abrir minha conta" }).click();
+    await expect(page.getByRole("heading", { name: "Minha conta" })).toBeVisible();
+    const { rows: [consumer] } = await db.query("select id from consumers where tenant_id = $1 and email = $2", [shop.id, email]);
+    orderId = randomUUID();
+    await db.query(`insert into orders (id, tenant_id, number, idempotency_key, request_hash, subtotal_cents, total_cents,
+      consumer_private, financial_status, operational_status, expires_at)
+      values ($1, $2, 1, $3, 'fixture-conta', 3000, 3000, true, 'approved', 'completed', now() + interval '1 hour')`,
+      [orderId, shop.id, randomUUID()]);
+    await db.query("insert into consumer_orders (tenant_id, consumer_id, order_id) values ($1, $2, $3)", [shop.id, consumer.id, orderId]);
+    await db.query("insert into order_payments (tenant_id, order_id, seller_id) values ($1, $2, 'fixture')", [shop.id, orderId]);
+    await db.query(`insert into order_items (tenant_id, order_id, product_id, product_name, unit_price_cents, quantity)
+      values ($1, $2, $3, 'Combo Demonstração', 3000, 1)`, [shop.id, orderId, product.id]);
+
+    await page.getByText("Adicionar endereço", { exact: true }).click();
+    for (const [field, value] of Object.entries({
+      "Nome do endereço": "Casa demonstração", CEP: "01310-100", Rua: "Rua Fictícia", Número: "200", Bairro: "Centro", Cidade: "São Paulo",
+    })) await page.getByLabel(field, { exact: true }).fill(value);
+    await page.getByLabel("Estado").selectOption("SP");
+    await page.getByRole("button", { name: "Salvar endereço" }).click();
+    await expect(page.getByText("Casa demonstração", { exact: true })).toBeVisible();
+    await page.goto(base);
+    const favorite = page.getByRole("button", { name: "Favorito: Combo Demonstração" });
+    await favorite.click();
+    await expect(favorite).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Só favoritos" }).click();
+    await expect(page.getByRole("heading", { name: "Suco Demonstração" })).toHaveCount(0);
+    await page.goto(`/cardapio/${otherSlug}/conta`);
+    await expect(page).toHaveURL(`/cardapio/${otherSlug}/conta/acesso`);
+    await page.goto(base + "/conta");
+    await expect(page.getByRole("link", { name: "Combo Demonstração" })).toBeVisible();
+    const tracked = await page.goto(`/pedido/${orderId}`);
+    expect(tracked?.status()).toBe(200);
+    const anonymous = await browser.newPage();
+    expect((await anonymous.goto(`/pedido/${orderId}`))?.status()).toBe(404);
+
+    await page.goto(base + "/conta");
+    await page.getByRole("button", { name: "Repetir pedido" }).click();
+    await expect(page).toHaveURL(`/checkout/${slug}`);
+    await page.getByRole("button", { name: "Conferir itens e preços" }).click();
+    await expect(page.getByLabel("Total do pedido")).toHaveText(/25,00/);
+
+    await anonymous.goto(accessPath);
+    await anonymous.getByLabel("E-mail", { exact: true }).fill(email);
+    await anonymous.getByLabel("Senha", { exact: true }).fill(password);
+    await anonymous.getByRole("button", { name: "Entrar", exact: true }).click();
+    await expect(anonymous).toHaveURL(base + "/conta");
+    await page.goto(accessPath + "?modo=recuperar");
+    for (const [field, value] of Object.entries({ "E-mail": email, "Código de recuperação": code, "Nova senha": nextPassword })) {
+      await page.getByLabel(field, { exact: true }).fill(value);
+    }
+    await page.getByRole("button", { name: "Redefinir senha" }).click();
+    await expect(page.getByRole("heading", { name: "Guarde seu código de recuperação" })).toBeVisible();
+    expect(await page.getByLabel("Código de recuperação").inputValue() === code).toBe(false);
+    await anonymous.goto(base + "/conta");
+    await expect(anonymous).toHaveURL(accessPath);
+    await anonymous.goto(accessPath + "?modo=recuperar");
+    for (const [field, value] of Object.entries({ "E-mail": email, "Código de recuperação": code, "Nova senha": password })) {
+      await anonymous.getByLabel(field, { exact: true }).fill(value);
+    }
+    await anonymous.getByRole("button", { name: "Redefinir senha" }).click();
+    await expect(anonymous.getByRole("alert").filter({ hasText: "Não foi possível recuperar" })).toContainText("Não foi possível recuperar");
+    await anonymous.close();
+
+    for (const [mode, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const [path, screen] of [[base, "cardapio"], [base + "/conta", "conta"], [`/checkout/${slug}`, "checkout"]]) {
+        await page.goto(path);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        if (screen === "checkout") {
+          await page.getByRole("button", { name: "Conferir itens e preços" }).click();
+          await expect(page.getByLabel("Total do pedido")).toHaveText(/25,00/);
+        }
+        await capture(page, `consumidor-${screen}-${mode}`);
+      }
+    }
+    await page.goto(base + "/conta");
+    await page.getByText("Excluir minha conta", { exact: true }).click();
+    await page.getByLabel("Senha atual").fill(nextPassword);
+    await page.getByRole("checkbox", { name: "Confirmo que quero excluir esta conta." }).check();
+    await page.getByRole("button", { name: "Excluir conta definitivamente" }).click();
+    await expect(page).toHaveURL(base);
+    expect((await page.goto(`/pedido/${orderId}`))?.status()).toBe(404);
+    expect((await db.query("select id from consumers where id = $1", [consumer.id])).rowCount).toBe(0);
+    expect((await db.query("select id from orders where id = $1", [orderId])).rowCount).toBe(1);
+  } finally {
+    await db.end();
+  }
 });

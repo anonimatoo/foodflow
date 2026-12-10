@@ -15,3 +15,9 @@ A verificação local de credenciais usa exclusivamente segredos do ambiente. Nu
 ## Dados públicos e estimativas
 
 A pesquisa usa os dados públicos do catálogo. O cardápio recebe somente pares agregados entre produtos elegíveis do próprio estabelecimento. O subtotal estimado exibido pelo navegador não autoriza cobranças. O backend continua validando valores, quantidades, disponibilidade, desconto, taxa e idempotência antes de criar um pedido.
+
+## Conta do consumidor
+
+O cookie da conta do consumidor tem nome separado da sessão administrativa, é HttpOnly e tem escopo por estabelecimento na consulta ao banco. Senhas usam scrypt e tokens de sessão e recuperação são gravados somente como hashes. O código de recuperação tem alta entropia, é mostrado na criação e após a troca, e funciona uma vez. A troca revoga as sessões anteriores. Esse fluxo não envia e-mail nem confirma domínio de um endereço de e-mail. Sem o código, a recuperação automatizada fica indisponível.
+
+O histórico vincula apenas pedidos criados durante uma sessão autenticada e fica privado mesmo que alguém obtenha o UUID do pedido. A exclusão confirma a senha e remove conta, endereços, favoritos, sessões e vínculos. O pedido operacional pode ser retido por obrigações legais e não volta a ser público após a exclusão.

@@ -75,3 +75,9 @@
 - Edição de adicionais sem acrescentar unidades e subtotal estimado no carrinho.
 - Revisão da taxa de entrega com os meios de pagamento desativados.
 - Guia de configuração baseado em dados persistentes com progresso separado das integrações opcionais.
+
+## Conta do consumidor e revisão de importações
+
+- Cadastro e recuperação por código de uso único, perfil, endereços, preferências e favoritos por estabelecimento.
+- Vínculo de pedidos à sessão autenticada, acompanhamento privado, repetição com preço atual e exclusão da conta.
+- Filtro de ofertas no cardápio e correções confirmadas no Smart Import antes de gravar rascunhos.
