@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Pool } from "pg";
+import { Client } from "pg";
 import { expect, it } from "vitest";
 import { runtimeGrants } from "../scripts/runtime-role-checks";
 import { smartReleasePending, withReleaseDatabase } from "../scripts/smart-release-db";
@@ -29,12 +29,13 @@ it("migra a base anterior, preserva o produto e verifica privilégios sem exclus
     await Promise.all(journal.entries.map(({ tag }: { tag: string }) => copyFile(`drizzle/${tag}.sql`, join(baseline, `${tag}.sql`))));
     const pg = await testPostgres({ migrationsFolder: baseline });
     try {
-      const owner = new Pool({ connectionString: pg.url });
+      const owner = new Client({ connectionString: pg.url });
       const password = randomBytes(24).toString("hex");
       const pooled = new URL(pg.url);
       pooled.username = "foodflow_homolog_runtime";
       pooled.password = password;
       try {
+        await owner.connect();
         await owner.query(`create role foodflow_homolog_runtime login password '${password}'`);
         await owner.query((await runtimeGrants()).replace("ON DATABASE neondb", "ON DATABASE postgres").replaceAll("public.catalog_import_batches, ", ""));
         const before = await owner.query(`with tenant as (
