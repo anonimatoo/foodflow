@@ -14,4 +14,12 @@ ALTER TABLE "products" ADD COLUMN "import_withdrawn" boolean DEFAULT false NOT N
 ALTER TABLE "catalog_import_batches" ADD CONSTRAINT "catalog_import_batches_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "catalog_import_batches" ADD CONSTRAINT "catalog_import_batches_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "catalog_import_history" ON "catalog_import_batches" USING btree ("tenant_id","created_at");--> statement-breakpoint
-ALTER TABLE "products" ADD CONSTRAINT "withdrawn_product_inactive" CHECK (not "products"."import_withdrawn" or not "products"."is_active");
+ALTER TABLE "products" ADD CONSTRAINT "withdrawn_product_inactive" CHECK (not "products"."import_withdrawn" or not "products"."is_active");--> statement-breakpoint
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'foodflow_homolog_runtime') THEN
+    GRANT SELECT, INSERT, UPDATE ON public.catalog_import_batches TO foodflow_homolog_runtime;
+    GRANT UPDATE ON public.menu_categories TO foodflow_homolog_runtime;
+  END IF;
+END;
+$$;

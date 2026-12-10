@@ -530,6 +530,16 @@ it("registra importação idempotente e retira apenas rascunhos intactos do pró
   expect(batch).toMatchObject({ count: 2 });
   if (!("batchId" in batch) || !batch.batchId) throw new Error("Lote ausente.");
   expect(await commitSmartCatalog(tenant, owner, "xlsx", result.values, false)).toEqual({ duplicateBatch: true });
+  const { listCategories } = await import("../src/lib/catalog");
+  const rejected = await commitSmartCatalog(tenant, owner, "json", [
+    { name: "SALMAO", priceCents: 100, description: "" }, { name: "Chá", priceCents: 200, description: "" },
+  ], false);
+  expect(rejected).toHaveProperty("error");
+  await expect(commitSmartCatalog(tenant, owner, "json", [
+    { name: "Falha induzida", priceCents: 100, description: "", category: "Categoria revertida", stock: -1 },
+  ], false)).rejects.toThrow();
+  expect((await listCategories(tenant)).map(({ name }) => name)).toEqual(["Pratos"]);
+  expect((await listProducts(tenant)).map(({ name }) => name)).toEqual(["Salmão", "Bebida"]);
   expect(await withdrawSmartBatch(neighbor, batch.batchId)).toBeUndefined();
   const [beverage] = await listProducts(tenant);
   expect(beverage.name).toBe("Salmão");

@@ -466,6 +466,8 @@ test("Smart Import lê XLSX no navegador, revisa o lote e desfaz rascunhos", asy
   await register(page, "bistro-planilha", "Bistrô Planilha");
   await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByLabel("Formato").selectOption("xlsx");
+  await page.getByLabel("Arquivo XLSX").setInputFiles({ name: "invalido.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("invalido") });
+  await expect(page.getByRole("alert")).toContainText("planilha está inválida");
   await page.getByLabel("Arquivo XLSX").setInputFiles({
     name: "menu.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(workbook),
   });
@@ -498,6 +500,8 @@ test("persiste tema por restaurante e exibe seletor de fotos no formulário mobi
   await page.getByText("Adicionar fotografias", { exact: true }).click();
   await expect(page.getByLabel("Escolher imagens")).toBeVisible();
   await expect(page.getByRole("button", { name: "Usar câmera" })).toBeVisible();
+  await page.getByLabel("Escolher imagens").setInputFiles("public/foodflow-192.png");
+  await expect(page.getByRole("img", { name: "Prévia da foto 1" })).toBeVisible();
   if (process.env.FOODFLOW_SCREENSHOT_DIR) {
     await page.getByRole("group", { name: "Fotos do produto" }).screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/seletor-mobile.png` });
   }
