@@ -199,3 +199,14 @@ body:has(.ultimate-landing) > main.wrapper { width: min(1280px, calc(100% - 1.5r
 .product-editor-snapshot h2 { font-size: 1.15rem; margin: .65rem 0 .35rem; }
 .product-editor-snapshot .catalog-photo, .product-editor-snapshot img { height: auto; min-height: 9rem; aspect-ratio: 4 / 3; border-radius: .55rem; }
 @media (max-width: 810px) { .product-editor:has(.product-editor-snapshot) { grid-template-columns: minmax(0, 1fr); } }
+
+.workbench-content .module-intro a.button.secondary { background: #28173c; color: #fff; border-color: #b492d0; }
+.workbench-content .module-intro a.button.secondary:hover { background: #41245e; }
+.theme-mobile-tabs { display: none; }
+@media (max-width: 620px) {
+  .theme-mobile-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }
+  .workbench-content .theme-mobile-tabs [aria-pressed="true"] { background: #6024a1; color: #fff; }
+  .ultimate-theme-grid:not([data-studio-view="themes"]) .theme-library,
+  .ultimate-theme-grid:not([data-studio-view="controls"]) .theme-controls,
+  .ultimate-theme-grid:not([data-studio-view="preview"]) .theme-preview { display: none; }
+}

@@ -664,6 +664,10 @@ test("valida e captura as 12 interfaces Ultimate em desktop e mobile", async ({ 
   await expect(page.getByLabel("Arquivo XLSX")).toBeVisible();
   await evidence(base + "?secao=tema", "08-theme-studio", "Theme Studio");
   await expect(page.getByRole("heading", { name: "Hambúrguer Demonstração" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Prévia", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Hambúrguer Demonstração" })).toBeVisible();
+  await capture(page, "08-theme-studio-previa-mobile");
   await evidence(base + "?secao=whatsapp", "09-whatsapp-robo", "Central WhatsApp");
   await page.getByRole("button", { name: "Consultar pedido", exact: true }).click();
   await expect(page.getByRole("status")).toContainText(restaurant);

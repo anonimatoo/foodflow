@@ -18,9 +18,14 @@ export function MenuThemeEditor({ slug, name, current, logo, banner, samples = [
   slug: string; name: string; current?: MenuTheme | null; logo?: string | null; banner?: string | null; samples?: { name: string; price: number; image: string | null }[];
 }) {
   const [theme, setTheme] = useState(current ?? defaultMenuTheme);
+  const [view, setView] = useState("themes");
   const [state, action, pending] = useActionState(saveMenuTheme.bind(null, slug), {});
   return <section className="panel branding-panel"><h2>Personalização do cardápio</h2>
-    <div className="theme-editor-grid ultimate-theme-grid">
+    <nav aria-label="Seções do Theme Studio" className="theme-mobile-tabs">
+      {([["themes", "Temas"], ["controls", "Editar"], ["preview", "Prévia"]] as const).map(([key, label]) =>
+        <button key={key} type="button" className="button secondary" aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+    </nav>
+    <div className="theme-editor-grid ultimate-theme-grid" data-studio-view={view}>
       <div className="theme-library" aria-label="Biblioteca de temas">{menuPresets.map(([label, primary, secondary, background, mode, font]) =>
         <button key={label} type="button" aria-pressed={theme.primary === primary && theme.background === background}
           onClick={() => setTheme({ ...defaultMenuTheme, primary, secondary, background, buttons: primary, mode: mode ?? "light", font: font ?? "system" })}>
