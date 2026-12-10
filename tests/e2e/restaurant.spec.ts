@@ -320,7 +320,7 @@ test("painel premium adapta a navegação e as métricas a nove larguras", async
     const tenant = (await client.query("select id from tenants where slug = $1", ["cozinha-aurora"])).rows[0].id;
     const paidOrder = randomUUID();
     const product = (await client.query(
-      "insert into products (tenant_id, name, price_cents) values ($1, 'Risoto de cogumelos', 6200) returning id", [tenant],
+      "insert into products (tenant_id, name, description, price_cents) values ($1, 'Risoto de cogumelos', '', 6200) returning id", [tenant],
     )).rows[0].id;
     await client.query(`insert into orders (id, tenant_id, number, idempotency_key, request_hash, subtotal_cents,
       total_cents, financial_status, operational_status, expires_at) values

@@ -134,7 +134,8 @@ main:has(.workbench) { width: 100%; }
 .workspace-page-heading { margin-bottom: 1.8rem; }
 .workspace-page-heading h1 { margin-block: .25rem .4rem; font-size: clamp(2rem, 4.2vw, 3.6rem); }
 .overview-heading { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-end; flex-wrap: wrap; }
-.overview-heading p { font-size: .92rem; text-transform: capitalize; }
+.overview-heading p { font-size: .92rem; }
+.overview-heading p::first-letter { text-transform: uppercase; }
 .overview-metrics { display: grid; gap: .9rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .overview-metric { display: grid; align-content: start; gap: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; padding: clamp(.85rem, 2.2vw, 1.55rem); }
 .overview-metric svg { color: var(--green); margin-bottom: .45rem; }
@@ -167,3 +168,19 @@ main:has(.workbench) { width: 100%; }
   .overview-panels { grid-template-columns: minmax(0, 1fr); }
 }
 @media print { body:has(.print-document) .workbench-content { padding: 0; } }
+.public-menu { padding-top: clamp(1rem, 4vw, 3rem); }
+.public-menu-hero { background: #fff; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; margin-bottom: 1.25rem; }
+.public-menu-hero .restaurant-brand { margin-bottom: 0; border-radius: 0; }
+.public-menu-hero .restaurant-brand > .heading { padding: clamp(1rem, 3vw, 2rem); }
+.public-menu-hero .restaurant-banner { max-height: 290px; border-radius: 0; }
+.public-menu-hero .restaurant-identity { min-width: 0; }
+.public-menu-hero .restaurant-identity h1 { margin: 0; overflow-wrap: anywhere; }
+.public-menu-service { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; padding-inline: clamp(1rem, 3vw, 2rem); border-top: 1px solid var(--line); }
+.public-menu-service .menu-share { flex-shrink: 0; }
+.public-menu-empty { padding: clamp(2.5rem, 8vw, 5rem) 1rem; }
+.public-menu-empty svg { color: var(--green); }
+.photo-upload, .photo-drop { display: grid; gap: .65rem; min-width: 0; }
+.photo-upload legend { font-weight: 700; }
+.photo-drop { border: 1px dashed var(--line); padding: .9rem; border-radius: 12px; }
+.photo-drop button { justify-self: start; }
+.photo-preview { display: block; width: min(100%, 360px); max-height: 240px; object-fit: contain; border-radius: 10px; }

@@ -66,7 +66,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
       </header>
       {overview ? <>
         <section aria-label="Resumo da operação" className="overview-metrics">
-          <article className="overview-metric overview-metric-primary"><Wallet size={21} aria-hidden /><p>Confirmado hoje</p><strong>{formatPrice(overview.today)}</strong><small>{overview.paidToday} pedidos pagos hoje</small></article>
+          <article className="overview-metric overview-metric-primary"><Wallet size={21} aria-hidden /><p>Confirmado hoje</p><strong>{formatPrice(overview.today)}</strong><small>{overview.paidToday} {overview.paidToday === 1 ? "pedido pago hoje" : "pedidos pagos hoje"}</small></article>
           <article className="overview-metric"><ShoppingBag size={21} aria-hidden /><p>Pedidos registrados</p><strong>{overview.orderCount}</strong><small>Desde o início da operação</small></article>
           <article className="overview-metric"><ReceiptText size={21} aria-hidden /><p>Ticket médio hoje</p><strong>{overview.paidToday ? formatPrice(Math.round(overview.today / overview.paidToday)) : "—"}</strong><small>Sobre pedidos pagos hoje</small></article>
           <article className="overview-metric"><Clock size={21} aria-hidden /><p>Em preparação</p><strong>{overview.preparing}</strong><small>Pedidos na cozinha</small></article>

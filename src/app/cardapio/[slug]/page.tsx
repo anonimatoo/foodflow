@@ -1,5 +1,6 @@
 import { bestSellingProductIds, listCategories, presentProducts } from "@/lib/catalog";
 import { publishedAppOrigin } from "@/lib/app-origin";
+import { Utensils } from "lucide-react";
 import { MenuShare } from "../../menu-share";
 import { StoreService } from "../../store-service";
 import { notFound } from "next/navigation";
@@ -14,13 +15,17 @@ export default async function PublicMenu({ params }: { params: Promise<{ slug: s
   const tenant = await publicRestaurant(slug);
   if (!tenant) notFound();
   const [products, settings, categories, bestSellers] = await Promise.all([listProducts(tenant.id, true), restaurantSettings(tenant.id), listCategories(tenant.id), bestSellingProductIds(tenant.id)]);
-  return <section className="menu">
-    <RestaurantBrand name={tenant.tradeName} settings={settings} menu />
-    <StoreService settings={settings} />
-    <MenuShare slug={slug} origin={publishedAppOrigin()} />
+  return <section className="menu public-menu">
+    <header className="public-menu-hero">
+      <RestaurantBrand name={tenant.tradeName} settings={settings} menu />
+      <div className="public-menu-service">
+        <StoreService settings={settings} />
+        <MenuShare slug={slug} origin={publishedAppOrigin()} />
+      </div>
+    </header>
     {products.length
       ? <MenuCart slug={slug} products={presentProducts(products)} categories={categories} bestSellers={bestSellers} />
-      : <p>O restaurante ainda não publicou produtos.</p>}
+      : <div className="panel empty public-menu-empty"><Utensils size={30} aria-hidden /><h2>Cardápio em preparação</h2><p>O restaurante ainda não publicou produtos.</p></div>}
     <footer>{tenant.legalName} · CNPJ {tenant.cnpj.replace(/^(..)(...)(...)(....)(..)$/, "$1.$2.$3/$4-$5")}</footer>
   </section>;
 }
