@@ -2,19 +2,29 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { hashPassword, verifyPassword } from "./password";
 import { loginLimits, memberships, tenants, users } from "./schema";
-import type { registration } from "./validation";
+import type { registration, restaurantProfile } from "./validation";
 import type { z } from "zod";
+
+type Transaction = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
+
+async function createOwnedUnit(tx: Transaction, userId: string, input: z.output<typeof restaurantProfile>) {
+  const [tenant] = await tx.insert(tenants).values({
+    slug: input.slug, tradeName: input.tradeName, legalName: input.legalName, cnpj: input.cnpj,
+  }).returning({ id: tenants.id });
+  await tx.insert(memberships).values({ tenantId: tenant.id, userId, role: "owner" });
+}
 
 export async function createRestaurant(input: z.output<typeof registration>) {
   const passwordHash = await hashPassword(input.password);
   return db().transaction(async (tx) => {
     const [user] = await tx.insert(users).values({ email: input.email, passwordHash }).returning({ id: users.id });
-    const [tenant] = await tx.insert(tenants).values({
-      slug: input.slug, tradeName: input.tradeName, legalName: input.legalName, cnpj: input.cnpj,
-    }).returning({ id: tenants.id });
-    await tx.insert(memberships).values({ tenantId: tenant.id, userId: user.id, role: "owner" });
+    await createOwnedUnit(tx, user.id, input);
     return user.id;
   });
+}
+
+export function createRestaurantUnit(userId: string, input: z.output<typeof restaurantProfile>) {
+  return db().transaction((tx) => createOwnedUnit(tx, userId, input));
 }
 
 export async function createTeamAccount(email: string, password: string) {

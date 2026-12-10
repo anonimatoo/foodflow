@@ -59,16 +59,19 @@ export default async function RestaurantPanel({ params, searchParams }: {
         <a href={base + "/catalogo.csv"}>Exportar produtos</a></div><CatalogCsvForm slug={slug} history={history} /></section></>;
   }
   if (section === "tema") {
-    const settings = await restaurantSettings(access.tenant.id);
+    const [settings, catalog] = await Promise.all([restaurantSettings(access.tenant.id), listProducts(access.tenant.id, true)]);
     return <><header className="workspace-page-heading module-intro"><Palette aria-hidden /><h1>Theme Studio</h1>
       <p>Edite a identidade do seu cardápio e confira a prévia antes de salvar.</p>
       <Link href={base + "?secao=configuracoes"}>Editar logotipo e banner</Link></header>
-      <MenuThemeEditor slug={slug} name={access.tenant.tradeName} current={settings?.menuTheme} logo={settings?.logoUrl} banner={settings?.bannerUrl} /></>;
+      <MenuThemeEditor slug={slug} name={access.tenant.tradeName} current={settings?.menuTheme} logo={settings?.logoUrl} banner={settings?.bannerUrl} samples={catalog.slice(0, 2).map((item) => ({ name: item.name, price: item.priceCents, image: item.photoUrls[0] ?? item.imageUrl }))} /></>;
   }
-  if (section === "whatsapp") return <><header className="workspace-page-heading module-intro"><MessageCircle aria-hidden /><h1>Central WhatsApp</h1></header>
-    <WhatsAppGuide slug={slug} name={access.tenant.tradeName} />
+  if (section === "whatsapp") {
+    const settings = await restaurantSettings(access.tenant.id);
+    return <><header className="workspace-page-heading module-intro"><MessageCircle aria-hidden /><h1>Central WhatsApp</h1></header>
+    <WhatsAppGuide slug={slug} name={access.tenant.tradeName} contact={settings?.whatsapp} />
     {owner && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
   </>;
+  }
   if (section === "configuracoes") {
     const [settings, assets] = await Promise.all([restaurantSettings(access.tenant.id), listMenuAssets(access.tenant.id)]);
     const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
@@ -98,7 +101,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
       {overview ? <>
         <section className="premium-shortcuts" aria-label="Ações do restaurante">
           {[
-            { title: "Cadastrar produto", href: base + "?secao=catalogo#novo-produto", icon: Plus },
+            { title: "Cadastrar produto", href: base + "/catalogo/novo", icon: Plus },
             { title: "Smart Import", href: base + "?secao=importar", icon: Sparkles },
             { title: "Theme Studio", href: base + "?secao=tema", icon: Palette },
             { title: "Mídia e galeria", href: base + "/imagens", icon: Camera },
@@ -192,7 +195,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
       <div className="actions"><a href={`/painel/${slug}/catalogo.csv?modelo`}>Baixar modelo CSV</a><a href={`/painel/${slug}/catalogo.csv`}>Exportar produtos</a></div>
       <CatalogCsvForm slug={slug} history={importHistory} />
     </section>}
-    {canEdit && <section className="panel branding-panel"><h2>Categorias</h2>
+    {canEdit && <section className="panel branding-panel" id="categorias"><h2>Categorias</h2>
       <ol className="category-order">{categories.map((category) => <li key={category.id}>
         <span>{category.parentId ? `${categories.find((parent) => parent.id === category.parentId)?.name ?? ""} / ` : ""}{category.name}</span>
         <form className="catalog-move" action={reorderCatalog.bind(null, slug, "categoria", category.id)}>

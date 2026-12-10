@@ -5,7 +5,7 @@ import { auditMutation } from "@/lib/operation-audit";
 
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
-import { authenticate, createRestaurant, createTeamAccount } from "@/lib/accounts";
+import { authenticate, createRestaurant, createRestaurantUnit, createTeamAccount } from "@/lib/accounts";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
 import { moveCatalogEntry, createCategory, duplicateProduct, quickProduct, saveProduct } from "@/lib/catalog";
 import { z } from "zod";
@@ -13,7 +13,7 @@ import { db } from "@/lib/db";
 import { menuThemeInput } from "@/lib/menu-theme";
 import { tenantSettings } from "@/lib/schema";
 import { endSession, requireUser, startSession } from "@/lib/session";
-import { brandingInput, catalogProductInput, categoryInput, credentials, productInput, registration, serviceInput } from "@/lib/validation";
+import { brandingInput, catalogProductInput, categoryInput, credentials, productInput, registration, restaurantProfile, serviceInput } from "@/lib/validation";
 
 export type FormState = { error?: string; message?: string };
 
@@ -31,6 +31,23 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
     throw error;
   }
   await startSession(userId);
+  redirect(`/painel/${data.data.slug}`);
+}
+
+export async function registerUnit(_: FormState, form: FormData): Promise<FormState> {
+  const userId = await requireUser();
+  const data = restaurantProfile.safeParse(Object.fromEntries(form));
+  if (!data.success) return { error: "Revise os dados, incluindo o CNPJ e o endereço do cardápio." };
+  try {
+    await createRestaurantUnit(userId, data.data);
+  } catch (error) {
+    const cause = error instanceof Error ? (error.cause ?? error) : error;
+    if (cause && typeof cause === "object" && "code" in cause && cause.code === "23505") {
+      return { error: "O endereço do cardápio já está em uso." };
+    }
+    throw error;
+  }
+  revalidatePath("/painel");
   redirect(`/painel/${data.data.slug}`);
 }
 
@@ -64,6 +81,7 @@ async function editableTenant(slug: string) {
 
 function refreshMenu(slug: string) {
   revalidatePath(`/painel/${slug}`);
+  revalidatePath(`/painel/${slug}/catalogo`, "layout");
   revalidatePath(`/cardapio/${slug}`);
   revalidatePath(`/checkout/${slug}`);
 }

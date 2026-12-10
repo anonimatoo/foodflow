@@ -19,7 +19,7 @@ export default async function Layout({ children, params }: { children: React.Rea
         <div className="workspace-top-actions">
           <Link href={`/cardapio/${slug}`} className="button secondary"><ExternalLink size={16} aria-hidden /> Cardápio público</Link>
           {mayEditMenu(access.role) && <details><summary className="button secondary"><Zap size={16} aria-hidden /> Ações rápidas</summary>
-            <div className="quick-popover"><Link href={`/painel/${slug}?secao=catalogo#novo-produto`}>Cadastrar produto</Link>
+            <div className="quick-popover"><Link href={`/painel/${slug}/catalogo/novo`}>Cadastrar produto</Link>
               <Link href={`/painel/${slug}?secao=importar`}>Smart Import</Link><Link href={`/painel/${slug}?secao=tema`}>Theme Studio</Link></div>
           </details>}
         </div>

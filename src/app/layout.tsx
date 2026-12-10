@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Utensils } from "lucide-react";
+import Image from "next/image";
 import "./style.css";
+import "./ultimate.css";
 import { InstallApp } from "./install-app";
 
-export const viewport: Viewport = { themeColor: "#17251f" };
+export const viewport: Viewport = { themeColor: "#1B132B" };
 
 export const metadata: Metadata = {
   title: { default: "FoodFlow Pro", template: "%s | FoodFlow Pro" },
@@ -16,7 +17,7 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
   return <html lang="pt-BR"><body>
     <a className="skip-content" href="#conteudo">Ir para o conteúdo</a>
     <header className="header"><div className="wrapper topbar">
-      <Link className="brand" href="/"><span className="icon"><Utensils size={19} aria-hidden /></span>FoodFlow <strong>Pro</strong></Link>
+      <Link className="brand" href="/"><Image src="/foodflow-mark.svg" alt="" width={34} height={34} /><span>FoodFlow Pro <strong>X</strong></span></Link>
       <Link href="/painel" className="nav-link">Painel</Link>
     </div></header>
     <InstallApp />

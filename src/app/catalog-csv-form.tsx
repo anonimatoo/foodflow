@@ -1,11 +1,18 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { Braces, Camera, FileSpreadsheet } from "lucide-react";
 import { formatPrice } from "@/lib/money";
 import { PdfCatalogInput } from "./pdf-catalog-input";
 import { importCatalog } from "./catalog-csv-actions";
 
 type Source = "csv" | "json" | "xlsx" | "pdf";
+const sources = [
+  { key: "csv", label: "CSV", detail: "Modelo FoodFlow", icon: FileSpreadsheet },
+  { key: "xlsx", label: "Excel", detail: "Planilhas XLSX", icon: FileSpreadsheet },
+  { key: "json", label: "JSON / JSON-LD", detail: "Exportações estruturadas", icon: Braces },
+  { key: "pdf", label: "PDF, imagem e texto", detail: "OCR e texto copiado", icon: Camera },
+] as const;
 const accepts = { csv: ".csv,text/csv", json: ".json,application/json", xlsx: ".xlsx", pdf: ".pdf" };
 
 async function workbookFile(file: File) {
@@ -40,6 +47,9 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
   const [reading, setReading] = useState(false);
   const [ready, setReady] = useState(false);
   const [state, action, pending] = useActionState(importCatalog.bind(null, slug), {});
+  function changeSource(value: Source) {
+    setSource(value); setSelected(null); setError(""); setReady(false);
+  }
   return <>
     <form className="form smart-import" action={(data) => {
       if (data.get("intent") === "preview") setReady(true);
@@ -49,9 +59,11 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
     }}>
       <fieldset disabled={reading || pending} className="promotion-fields">
         <legend>1. Escolha a origem</legend>
-        <label>Formato<select value={source} onChange={(event) => {
-          setSource(event.currentTarget.value as Source); setSelected(null); setError(""); setReady(false);
-        }}><option value="csv">CSV do FoodFlow</option><option value="xlsx">Planilha XLSX</option>
+        <div className="import-sources" aria-label="Fontes suportadas">{sources.map(({ key, label, detail, icon: Icon }) =>
+          <button type="button" key={key} aria-pressed={source === key} onClick={() => changeSource(key)}>
+            <Icon aria-hidden /><strong>{label}</strong><small>{detail}</small>
+          </button>)}</div>
+        <label>Formato<select value={source} onChange={(event) => changeSource(event.currentTarget.value as Source)}><option value="csv">CSV do FoodFlow</option><option value="xlsx">Planilha XLSX</option>
           <option value="json">JSON estruturado</option><option value="pdf">PDF, imagem ou texto copiado</option></select></label>
         {source !== "pdf" && <label>Arquivo {source.toUpperCase()}<input key={source} type="file" accept={accepts[source]} onChange={async (event) => {
           const file = event.currentTarget.files?.[0];

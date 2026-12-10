@@ -20,7 +20,7 @@ export async function disconnectMercadoPago(slug: string) {
   const access = await restaurantAccess(actorId, slug);
   if (access?.role !== "owner") notFound();
   await removeSandboxConnection(access.tenant.id, actorId);
-  redirect(`/painel/${slug}?mercadoPago=removido`);
+  redirect(`/painel/${slug}/pagamentos?mercadoPago=removido`);
 }
 
 export async function diagnoseMercadoPago(slug: string, _: { message?: string }, form: FormData): Promise<{ message?: string }> {

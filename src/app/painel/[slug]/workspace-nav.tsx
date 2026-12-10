@@ -29,6 +29,7 @@ export function WorkspaceNav({ slug, name, catalog, kitchen, owner }: {
 
   const entries = [
     { label: "Visão geral", href: base, icon: LayoutDashboard, enabled: true, mobile: true },
+    { label: "Catálogo de produtos", href: base + "/catalogo", icon: Package, enabled: catalog },
     { label: "Produtos e categorias", href: base + "?secao=catalogo", icon: Package, enabled: catalog, mobile: true },
     { label: "Pedidos", href: base + "/pedidos", icon: ClipboardList, enabled: catalog },
     { label: "Painel da cozinha", href: base + "/cozinha", icon: ChefHat, enabled: kitchen, mobile: true },
@@ -67,7 +68,7 @@ export function WorkspaceNav({ slug, name, catalog, kitchen, owner }: {
     <nav className="workspace-links" aria-label="Módulos">
       {[
         ["Operação", ["Visão geral", "Pedidos", "Painel da cozinha", "Impressão"]],
-        ["Catálogo", ["Produtos e categorias", "Smart Import", "Galeria de imagens", "Theme Studio", "Prévia do catálogo"]],
+        ["Catálogo", ["Catálogo de produtos", "Produtos e categorias", "Smart Import", "Galeria de imagens", "Theme Studio", "Prévia do catálogo"]],
         ["Comercial", ["Central WhatsApp", "Pagamentos de teste", "Rentabilidade"]],
         ["Administração", ["Estoque e fichas", "Equipe", "Configurações", "Planos e configurações", "Guia de configuração"]],
       ].map(([group, labels]) => {

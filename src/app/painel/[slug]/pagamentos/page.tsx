@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CreditCard } from "lucide-react";
 import { and, desc, eq } from "drizzle-orm";
 import { appOrigin } from "@/lib/app-origin";
 import { restaurantAccess } from "@/lib/access";
@@ -33,7 +34,7 @@ function reminderLink(order: { id: string; checkout: typeof orders.$inferSelect.
   } catch { return; }
 }
 
-export default async function Payments({ params }: { params: Promise<{ slug: string }> }) {
+export default async function Payments({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mercadoPago?: string }> }) {
   const { slug } = await params;
   const access = await restaurantAccess(await requireUser(), slug);
   if (access?.role !== "owner") notFound();
@@ -42,10 +43,11 @@ export default async function Payments({ params }: { params: Promise<{ slug: str
     checkout: orders.checkout, expiresAt: orders.expiresAt, total: orders.totalCents, providerId: orderPayments.providerPaymentId, method: orderPayments.method, commission: orderPayments.commissionCents, providerFee: orderPayments.providerFeeCents, providerNet: orderPayments.providerNetCents,
   }).from(orders).innerJoin(orderPayments, and(eq(orderPayments.orderId, orders.id), eq(orderPayments.tenantId, orders.tenantId)))
     .where(eq(orders.tenantId, access.tenant.id)).orderBy(desc(orders.number)).limit(50), listFinancialReview(access.tenant.id)]);
-  return <section className="menu">
-    <Link href={`/painel/${slug}`}>Voltar ao painel</Link>
-    <h1>Pagamentos de teste</h1>
-    <MercadoPagoSettings slug={slug} tenantId={access.tenant.id} />
+  const { mercadoPago } = await searchParams;
+  return <section className="workspace-payments">
+    <header className="workspace-page-heading module-intro"><CreditCard aria-hidden /><h1>Pagamentos de teste</h1>
+      <div className="actions"><Link href={`/painel/${slug}`}>Voltar ao painel</Link><Link href={`/painel/${slug}/planos`}>Plano FoodFlow e uso</Link></div></header>
+    <MercadoPagoSettings slug={slug} tenantId={access.tenant.id} result={typeof mercadoPago === "string" ? mercadoPago : undefined} />
     <details className="panel">
       <summary>Pagamentos que exigem revisão {review.length > 0 && `(${review.length}${review.length === 50 ? "+" : ""})`}</summary>
       {review.length ? <ul>{review.map((item) => <li key={item.id}>

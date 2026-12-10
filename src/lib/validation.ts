@@ -18,12 +18,14 @@ export const credentials = z.object({
   password: z.string().min(12).max(128),
 });
 
-export const registration = credentials.extend({
+export const restaurantProfile = z.object({
   tradeName: z.string().trim().min(2).max(100),
   legalName: z.string().trim().min(2).max(150),
   slug: z.string().trim().min(3).max(60).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   cnpj: z.string().max(20).transform((value) => value.replace(/[.\/\s-]/g, "")).refine(validCnpj),
 });
+
+export const registration = credentials.extend(restaurantProfile.shape);
 
 export function priceInCents(price: string): number {
   if (!/^\d{1,5}([,.]\d{1,2})?$/.test(price)) return NaN;

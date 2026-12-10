@@ -3,6 +3,7 @@
 import { useActionState, useState, type CSSProperties } from "react";
 import { defaultMenuTheme, menuPresets, menuThemeStyle, type MenuTheme } from "@/lib/menu-theme";
 import { saveMenuTheme } from "./actions";
+import { formatPrice } from "@/lib/money";
 
 const fields = [
   ["layout", "Exibição", { grid: "Grade", list: "Lista" }],
@@ -13,14 +14,20 @@ const fields = [
   ["mode", "Aparência", { light: "Clara", dark: "Escura" }],
 ] as const;
 
-export function MenuThemeEditor({ slug, name, current, logo, banner }: {
-  slug: string; name: string; current?: MenuTheme | null; logo?: string | null; banner?: string | null;
+export function MenuThemeEditor({ slug, name, current, logo, banner, samples = [] }: {
+  slug: string; name: string; current?: MenuTheme | null; logo?: string | null; banner?: string | null; samples?: { name: string; price: number; image: string | null }[];
 }) {
   const [theme, setTheme] = useState(current ?? defaultMenuTheme);
   const [state, action, pending] = useActionState(saveMenuTheme.bind(null, slug), {});
   return <section className="panel branding-panel"><h2>Personalização do cardápio</h2>
-    <div className="theme-editor-grid">
-      <form action={action} className="form">
+    <div className="theme-editor-grid ultimate-theme-grid">
+      <div className="theme-library" aria-label="Biblioteca de temas">{menuPresets.map(([label, primary, secondary, background, mode, font]) =>
+        <button key={label} type="button" aria-pressed={theme.primary === primary && theme.background === background}
+          onClick={() => setTheme({ ...defaultMenuTheme, primary, secondary, background, buttons: primary, mode: mode ?? "light", font: font ?? "system" })}>
+          <span aria-hidden style={{ background: `linear-gradient(140deg, ${background} 20%, ${secondary} 55%, ${primary} 56%)` }} />
+          {label}
+        </button>)}</div>
+      <form action={action} className="form theme-controls">
         <label>Tema inicial<select defaultValue="" onChange={(event) => {
           const preset = menuPresets[Number(event.currentTarget.value)];
           if (event.currentTarget.value && preset) setTheme({ ...defaultMenuTheme, primary: preset[1],
@@ -51,10 +58,13 @@ export function MenuThemeEditor({ slug, name, current, logo, banner }: {
           {logo && <img className="restaurant-logo" src={logo} alt="" referrerPolicy="no-referrer" />}
           <h3>{name}</h3>
         </div>
-        <div className="menu-grid">{["Produto do catálogo", "Outra opção"].map((label) =>
-          <article key={label} className="panel menu-item"><div>
+        {!samples.length && <p>Produtos de demonstração</p>}
+        <div className="menu-grid">{(samples.length ? samples : [{ name: "Produto de exemplo", image: null, price: null }]).map(({ name: label, image, price }, index) =>
+          <article key={index} className="panel menu-item"><div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {image && <img src={image} alt="" referrerPolicy="no-referrer" className="theme-product-preview" />}
             {theme.highlights && <span className="menu-tag">Em destaque</span>}
-            <h4>{label}</h4><span className="button theme-sample">Adicionar</span>
+            <h4>{label}</h4>{price !== null && <strong>{formatPrice(price)}</strong>}
           </div></article>)}</div>
       </div>
     </div>

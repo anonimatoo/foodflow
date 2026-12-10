@@ -4,22 +4,42 @@ import type { menuCategories, products } from "@/lib/schema";
 import { promotionPickerValue, weekdays } from "@/lib/store-hours";
 import { PhotoUpload } from "./painel/[slug]/imagens/forms";
 import { useActionState, useRef, useState } from "react";
-import { addCategory, login, register, registerTeamAccount, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
+import { Eye, EyeOff, Mail } from "lucide-react";
+import { addCategory, login, register, registerTeamAccount, registerUnit, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
+
+function RestaurantProfileFields() {
+  return <>
+      <label>Nome fantasia<input name="tradeName" required maxLength={100} /></label>
+      <label>Razão social<input name="legalName" required maxLength={150} /></label>
+      <label>CNPJ<input name="cnpj" required inputMode="numeric" maxLength={20} /></label>
+      <label>Endereço do cardápio<input name="slug" required minLength={3} maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="meu-restaurante" /></label>
+  </>;
+}
+
+export function RestaurantUnitForm() {
+  const [state, action, pending] = useActionState(registerUnit, {});
+  return <form action={action} className="form">
+    <RestaurantProfileFields />
+    {state.error && <p className="error" role="alert">{state.error}</p>}
+    <button className="button" disabled={pending}>{pending ? "Cadastrando…" : "Cadastrar unidade"}</button>
+  </form>;
+}
 
 export function AccountForm({ mode = "login" }: { mode?: "login" | "restaurant" | "team" }) {
   const submit = { login, restaurant: register, team: registerTeamAccount }[mode];
   const label = { login: "Entrar", restaurant: "Cadastrar restaurante", team: "Criar conta de equipe" }[mode];
   const signup = mode !== "login";
+  const [showPassword, setShowPassword] = useState(false);
   const [state, action, pending] = useActionState(submit, {});
   return <form action={action} className="form">
-    {mode === "restaurant" && <>
-      <label>Nome fantasia<input name="tradeName" required maxLength={100} /></label>
-      <label>Razão social<input name="legalName" required maxLength={150} /></label>
-      <label>CNPJ<input name="cnpj" required inputMode="numeric" maxLength={20} /></label>
-      <label>Endereço do cardápio<input name="slug" required minLength={3} maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="meu-restaurante" /></label>
-    </>}
-    <label>E-mail<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
-    <label>Senha{signup && <small>Use pelo menos 12 caracteres.</small>}<input name="password" type="password" required minLength={12} maxLength={128} autoComplete={signup ? "new-password" : "current-password"} /></label>
+    {mode === "restaurant" && <RestaurantProfileFields />}
+    <label>E-mail<span className="auth-email"><Mail size={17} aria-hidden /><input name="email" type="email" required maxLength={254} autoComplete="email" /></span></label>
+    <div className="form"><label>Senha{signup && <small>Use pelo menos 12 caracteres.</small>}
+      <input name="password" type={showPassword ? "text" : "password"} required minLength={12} maxLength={128} autoComplete={signup ? "new-password" : "current-password"} /></label>
+      <button className="password-toggle" type="button" aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} onClick={() => setShowPassword(!showPassword)}>
+        {showPassword ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
+      </button>
+    </div>
     {state.error && <p className="error" role="alert">{state.error}</p>}
     <button className="button" disabled={pending}>{pending ? "Aguarde…" : label}</button>
   </form>;
@@ -121,7 +141,9 @@ function ProductPhotos({ slug, product, gallery: existingGallery, uploadUnavaila
   </fieldset>;
 }
 
-export function ProductForm({ slug, categories, product, gallery = [], uploadUnavailable }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[]; uploadUnavailable?: string }) {
+export function ProductForm({ slug, categories, product, gallery = [], uploadUnavailable, tabbed = false }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[]; uploadUnavailable?: string; tabbed?: boolean }) {
+  const sections = ["Geral", "Fotografias", "Ingredientes e opções", "Preço e estoque", "Promoções"];
+  const [tab, setTab] = useState(0);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [photoReset, setPhotoReset] = useState(0);
   const [state, action, pending] = useActionState(async (previous: Parameters<typeof updateCatalogProduct>[2], form: FormData) => {
@@ -129,13 +151,29 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
     if (result.message && !product) setPhotoReset((version) => version + 1);
     return result;
   }, {});
-  return <form action={action} className="form premium-product-form" onSubmit={(event) => { if (uploadBusy) event.preventDefault(); }}>
-    <fieldset className="promotion-fields"><legend>Informações principais</legend>
+  return <form action={action} className="form premium-product-form" noValidate={tabbed} onSubmit={(event) => {
+    if (uploadBusy) {
+      event.preventDefault();
+      return;
+    }
+    if (!tabbed) return;
+    const invalid = event.currentTarget.querySelector<HTMLInputElement>("input:invalid, textarea:invalid, select:invalid");
+    if (!invalid) return;
+    event.preventDefault();
+    const section = invalid.closest<HTMLElement>("[data-editor-section]");
+    if (section?.dataset.editorSection) setTab(Number(section.dataset.editorSection));
+    requestAnimationFrame(() => { invalid.focus(); invalid.reportValidity(); });
+  }}>
+    {tabbed && <nav aria-label="Seções do produto" className="product-tabs">
+      {sections.map((section, index) => <button key={section} type="button" className="button secondary" aria-pressed={tab === index}
+        onClick={() => setTab(index)}>{section}</button>)}
+    </nav>}
+    <fieldset className="promotion-fields" data-editor-section="0" hidden={tabbed && tab !== 0}><legend>Informações principais</legend>
     <label>Nome<input name="name" required minLength={2} maxLength={100} defaultValue={product?.name} /></label>
     <label>Descrição<textarea name="description" maxLength={500} rows={3} defaultValue={product?.description} /></label>
     </fieldset>
-    <ProductPhotos key={photoReset} slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} onUploadBusy={setUploadBusy} />
-    <fieldset className="promotion-fields"><legend>Receita e opções</legend>
+    <div data-editor-section="1" hidden={tabbed && tab !== 1}><ProductPhotos key={photoReset} slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} onUploadBusy={setUploadBusy} /></div>
+    <fieldset className="promotion-fields" data-editor-section="2" hidden={tabbed && tab !== 2}><legend>Receita e opções</legend>
     <label>Ingredientes<textarea name="ingredients" maxLength={500} rows={2} defaultValue={product?.ingredients} /></label>
     <label>Opções, tamanhos, sabores e adicionais
       <small>Uma opção por linha. Use escolha | Tamanho | Grande | 5,00 para uma escolha obrigatória por grupo, ou adicional | Extras | Queijo | 3,00 para adicionais opcionais.</small>
@@ -147,7 +185,7 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
       <textarea name="comboItems" maxLength={1000} rows={2} defaultValue={product?.comboItems.join("\n")} />
     </label>
     </fieldset>
-    <fieldset className="promotion-fields"><legend>Preço e estoque</legend>
+    <fieldset className="promotion-fields" data-editor-section="3" hidden={tabbed && tab !== 3}><legend>Preço e estoque</legend>
     <label>Preço em reais<input name="price" inputMode="decimal" placeholder="32,90" required defaultValue={priceValue(product?.priceCents)} /></label>
     <label>Categoria<select aria-label="Categoria" name="categoryId" defaultValue={product?.categoryId ?? ""}>
       <option value="">Sem categoria</option>
@@ -158,7 +196,7 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
     <label className="check-label"><input name="isActive" type="checkbox" defaultChecked={product?.isActive ?? true} /> Publicar produto</label>
     <label className="check-label"><input name="featured" type="checkbox" defaultChecked={product?.featured} /> Destacar no cardápio</label>
     </fieldset>
-    <fieldset className="promotion-fields"><legend>Promoção agendada</legend>
+    <fieldset className="promotion-fields" data-editor-section="4" hidden={tabbed && tab !== 4}><legend>Promoção agendada</legend>
       <label>Preço promocional<input name="promotionalPrice" inputMode="decimal" defaultValue={priceValue(product?.promotionalPriceCents)} /></label>
       <label>Início (horário de São Paulo)<input type="datetime-local" step="1" name="promoStartsAt" defaultValue={promotionPickerValue(product?.promoStartsAt)} /></label>
       <label>Fim (horário de São Paulo)<input type="datetime-local" step="1" name="promoEndsAt" defaultValue={promotionPickerValue(product?.promoEndsAt)} /></label>

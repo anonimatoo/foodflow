@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       result = "erro";
     }
   }
-  const back = new URL(`/painel/${tenant.slug}`, settings.redirectUri);
+  const back = new URL(`/painel/${tenant.slug}/pagamentos`, settings.redirectUri);
   back.searchParams.set("mercadoPago", result);
   return NextResponse.redirect(back, { headers: { "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" } });
 }
