@@ -29,7 +29,7 @@ Os testes locais usam evidências simuladas e cobrem assinatura, divergência, e
 
 No checkout atualizado do Kali, execute `npm run homologacao:financeiro:verificar -- "$(git rev-parse HEAD)"`. O comando carrega `/root/.config/foodflow/homologacao.env` e consulta, de forma independente, a versão ativa na Cloudflare, as quatro flags, a presença dos cinco segredos, o diagnóstico HTTPS e Hyperdrive e a identidade de teste no Mercado Pago. A saída contém apenas o resultado de cada consulta e o ID da versão ativa. O comando sai com erro se faltar alguma evidência e não modifica a implantação.
 
-Uma implantação sem tag não confirma o commit, mesmo que o HTTPS e o banco respondam. Em uma futura implantação expressamente autorizada, publique a partir de um checkout limpo e use `--tag "$(git rev-parse HEAD)"` no comando Wrangler para registrar a revisão. A consulta de identidade usa a credencial da plataforma. A conexão e a identidade de cada vendedor continuam a exigir o fluxo OAuth no painel do restaurante.
+Uma implantação sem tag não confirma o commit, mesmo que o HTTPS e o banco respondam. Para uma implantação expressamente autorizada, execute `npm run homologacao:financeiro:verificar -- --publicar "$(git rev-parse HEAD)"`. O procedimento valida o checkout limpo contra a ponta de `feature/fundacao`, exige sandbox com as quatro flags desativadas, publica com a opção oficial `wrangler deploy --tag` e consulta a versão ativa após o deploy. A consulta de identidade usa a credencial da plataforma. A conexão e a identidade de cada vendedor continuam a exigir o fluxo OAuth no painel do restaurante.
 
 ## Renovação, conciliação e comissão de teste
 
