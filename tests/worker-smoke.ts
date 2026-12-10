@@ -41,7 +41,8 @@ try {
     compatibility_flags: ["nodejs_compat"],
     assets: { directory: resolve(".open-next/assets"), binding: "ASSETS" },
     vars: { FOODFLOW_ENVIRONMENT: "homologacao", FOODFLOW_RUNTIME_AUDIT: "true", FOODFLOW_HOMOLOGATION_CHECK_SECRET: fixture, FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE: "true",
-      MP_ENVIRONMENT: "sandbox", FOODFLOW_FINANCE_JOB_SECRET: fixture },
+      MP_ENVIRONMENT: "sandbox", FOODFLOW_FINANCE_JOB_SECRET: fixture,
+      CLOUDINARY_CLOUD_NAME: "fixture", CLOUDINARY_API_KEY: "fixture", CLOUDINARY_API_SECRET: "fixture" },
     hyperdrive: [{ binding: "NEON_HYPERDRIVE", id: "00000000000000000000000000000000", localConnectionString: restricted.href }],
   }), { mode: 0o600 });
   const port = 3198;
@@ -67,6 +68,11 @@ try {
     const health = await fetch(`${base}/api/internal/homologacao`, { headers: { authorization: `Bearer ${fixture}` } });
     const report = health.ok ? await health.json() : undefined;
     if (report?.schemaReady !== true || report.restrictedRole !== true) throw new Error("A verificação de homologação do Worker falhou.");
+    if (report.mediaAvailable !== true) throw new Error("O runtime não reconheceu a configuração de mídia de teste.");
+    for (const asset of ["worker.min.js", "tesseract-core-lstm.wasm.js", "por.traineddata.gz"]) {
+      const file = await fetch(`${base}/ocr-v7/${asset}`, { method: "HEAD" });
+      if (!file.ok || file.headers.get("content-type")?.includes("text/html")) throw new Error("Um ativo de OCR não foi servido pelo Worker.");
+    }
     if (report.version !== 1 || report.completed?.at(-1) !== "encerramento") throw new Error("Diagnóstico incompleto.");
     const unauthorized = await fetch(`${base}/api/internal/homologacao`);
     if (unauthorized.status !== 401 || await unauthorized.text()) throw new Error("A rota expôs o diagnóstico sem autenticação.");

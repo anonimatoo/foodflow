@@ -24,7 +24,7 @@ async function availablePort() {
   });
 }
 
-export async function testPostgres({ tls = false } = {}) {
+export async function testPostgres({ tls = false, migrationsFolder = "./drizzle" } = {}) {
   const port = await availablePort();
   const root = await mkdtemp(join(tmpdir(), "foodflow-test-"));
   const certificate = join(root, "ssl.crt");
@@ -60,7 +60,7 @@ export async function testPostgres({ tls = false } = {}) {
     started = true;
     const pool = new Pool({ connectionString: url });
     try {
-      await migrate(drizzle(pool), { migrationsFolder: "./drizzle" });
+      await migrate(drizzle(pool), { migrationsFolder });
     } finally {
       await pool.end();
     }

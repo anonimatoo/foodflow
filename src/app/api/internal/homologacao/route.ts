@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { mediaAvailability } from "@/lib/media";
 import { probeHyperdrive } from "@/lib/homologation-probe";
 import { db, workerContext } from "@/lib/db";
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
   if (process.env.VERCEL !== "1") {
     const report = await probeHyperdrive();
     if (report.failure) console.error(JSON.stringify({ event: "foodflow.homologacao", failure: report.failure, cleanupFailure: report.cleanupFailure }));
-    return Response.json(report, {
+    return Response.json({ ...report, mediaAvailable: mediaAvailability().available }, {
       status: report.failure ? 503 : 200,
       headers: { "Cache-Control": "no-store" },
     });
