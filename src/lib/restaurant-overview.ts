@@ -9,7 +9,7 @@ export async function restaurantOverview(tenantId: string) {
   const total = (period: "day" | "week" | "month") => sql<number>`
     coalesce(sum(${orders.totalCents}) filter (where ${approved} and ${orderPayments.confirmedAt} >= ${since(period)}), 0)
   `.mapWith(Number);
-  const [stats, critical, popular, movements] = await Promise.all([
+  const [stats, critical, popular, movements, daily] = await Promise.all([
     db().select({
       today: total("day"), week: total("week"), month: total("month"),
       paidToday: sql<number>`count(${orders.totalCents}) filter (where ${approved} and ${orderPayments.confirmedAt} >= ${since("day")})`.mapWith(Number),
@@ -35,6 +35,20 @@ export async function restaurantOverview(tenantId: string) {
       wastes: sql<number>`count(*) filter (where ${ingredientMovements.kind} = 'waste')`.mapWith(Number),
     }).from(ingredientMovements).where(and(eq(ingredientMovements.tenantId, tenantId),
       sql`${ingredientMovements.createdAt} >= ${since("month")}`)),
+    db().execute<{ day: string; cents: number }>(sql`
+      with dates as (
+        select (now() at time zone 'America/Sao_Paulo')::date - series.days as day
+        from generate_series(0, 6) as series(days)
+      ), totals as (
+        select (p.confirmed_at at time zone 'America/Sao_Paulo')::date as day, sum(o.total_cents) as cents
+        from order_payments p join orders o on o.tenant_id = p.tenant_id and o.id = p.order_id
+        where p.tenant_id = ${tenantId} and o.financial_status = 'approved'
+          and p.confirmed_at >= ((select min(day) from dates)::timestamp at time zone 'America/Sao_Paulo')
+        group by 1
+      )
+      select to_char(d.day, 'DD/MM') as day, coalesce(t.cents, 0)::float8 as cents
+      from dates d left join totals t on t.day = d.day order by d.day
+    `),
   ]);
-  return { ...stats[0], critical, popular, ...movements[0] };
+  return { ...stats[0], critical, popular, ...movements[0], daily: daily.rows };
 }

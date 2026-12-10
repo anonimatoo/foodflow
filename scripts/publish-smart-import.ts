@@ -11,7 +11,7 @@ const worker = "foodflow-pro-homologacao";
 const hyperdrive = "bf4392be130b4262beee90bb5dd3aabd";
 const origin = "https://foodflow-pro-homologacao.csevolucao03.workers.dev";
 const configPath = "wrangler.homologacao.jsonc";
-const previousTag = "e10a91161c7c7828a5b262b4126cfd09c497d735";
+const approvedBaseTags = new Set(["e10a91161c7c7828a5b262b4126cfd09c497d735", "5c43ff0f1ef77dd123d144f53092214bdc07db36"]);
 const previousId = "91361a20-7aa0-41aa-8b14-1260605d0f6a";
 const flags = ["PIX", "CARD", "SPLIT", "SUBSCRIPTIONS"].map((name) => "MP_ENABLE_TEST_" + name);
 const secretNames = ["MP_TEST_ACCESS_TOKEN", "MP_CLIENT_SECRET", "MP_WEBHOOK_SECRET", "TOKEN_ENCRYPTION_KEY",
@@ -138,7 +138,7 @@ try {
     await verifyHyperdriveOrigin();
     run(process.execPath, ["--import", "tsx", "scripts/cloudflare-verify.ts"], "Sonda HTTPS do Worker", env);
     const tag = active.annotations?.["workers/tag"];
-    ensure(tag === selected || tag === previousTag || (!tag && active.id === previousId),
+    ensure(tag === selected || (tag && approvedBaseTags.has(tag)) || (!tag && active.id === previousId),
       "A versão ativa diverge da base aprovada. Nenhuma implantação foi iniciada.");
     if (tag === selected) {
       ensure(pending === 0, "A versão solicitada está ativa e o banco ainda aponta migrações pendentes.");

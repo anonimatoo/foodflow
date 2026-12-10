@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowUpRight, Clock, PackageOpen, ReceiptText, ShoppingBag, TriangleAlert, Wallet } from "lucide-react";
+import { ArrowUpRight, Clock, PackageOpen, ReceiptText, ShoppingBag, TriangleAlert, Wallet, Sparkles, Palette, Camera, MessageCircle, CreditCard, Plus } from "lucide-react";
 import { mayEditMenu } from "@/lib/access";
 import { catalogIngredientCosts, catalogSalesInsights } from "@/lib/catalog-insights";
 import { listCategories } from "@/lib/catalog";
 import { listProducts, restaurantSettings } from "@/lib/menu";
 import { listSmartBatches } from "@/lib/smart-import";
 import { listMenuAssets, mediaAvailability } from "@/lib/media";
+import { storeOpen } from "@/lib/store-hours";
 import { formatPrice } from "@/lib/money";
 import { restaurantOverview } from "@/lib/restaurant-overview";
 import { workspaceAccess } from "./workspace-access";
@@ -50,6 +51,24 @@ export default async function RestaurantPanel({ params, searchParams }: {
       </section>
     </>;
   }
+  if (section === "importar") {
+    const history = await listSmartBatches(access.tenant.id);
+    return <><header className="workspace-page-heading module-intro import-intro"><Sparkles aria-hidden /><h1>Smart Import</h1>
+      <p>Revise produtos de planilhas, exportações, PDFs e fotos antes de importar.</p></header>
+      <section className="panel"><div className="actions"><a href={base + "/catalogo.csv?modelo"}>Baixar modelo CSV</a>
+        <a href={base + "/catalogo.csv"}>Exportar produtos</a></div><CatalogCsvForm slug={slug} history={history} /></section></>;
+  }
+  if (section === "tema") {
+    const settings = await restaurantSettings(access.tenant.id);
+    return <><header className="workspace-page-heading module-intro"><Palette aria-hidden /><h1>Theme Studio</h1>
+      <p>Edite a identidade do seu cardápio e confira a prévia antes de salvar.</p>
+      <Link href={base + "?secao=configuracoes"}>Editar logotipo e banner</Link></header>
+      <MenuThemeEditor slug={slug} name={access.tenant.tradeName} current={settings?.menuTheme} logo={settings?.logoUrl} banner={settings?.bannerUrl} /></>;
+  }
+  if (section === "whatsapp") return <><header className="workspace-page-heading module-intro"><MessageCircle aria-hidden /><h1>Central WhatsApp</h1></header>
+    <WhatsAppGuide slug={slug} name={access.tenant.tradeName} />
+    {owner && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
+  </>;
   if (section === "configuracoes") {
     const [settings, assets] = await Promise.all([restaurantSettings(access.tenant.id), listMenuAssets(access.tenant.id)]);
     const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
@@ -57,20 +76,36 @@ export default async function RestaurantPanel({ params, searchParams }: {
       <section className="panel branding-panel"><h2>Identidade visual e contato</h2><BrandingForm slug={slug} settings={settings} gallery={gallery} /></section>
       <MenuThemeEditor slug={slug} name={access.tenant.tradeName} current={settings?.menuTheme} logo={settings?.logoUrl} banner={settings?.bannerUrl} />
       <section className="panel branding-panel"><h2>Horários e entrega</h2><ServiceForm slug={slug} settings={settings} /></section>
-      <WhatsAppGuide slug={slug} />
+      <WhatsAppGuide slug={slug} name={access.tenant.tradeName} />
       {owner && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
       {owner && <MercadoPagoSettings slug={slug} tenantId={access.tenant.id} result={mercadoPago} />}
     </>;
   }
   if (section !== "catalogo") {
     const [overview, sales] = canEdit ? await Promise.all([restaurantOverview(access.tenant.id), catalogSalesInsights(access.tenant.id)]) : [null, null];
+    const settings = await restaurantSettings(access.tenant.id);
+    const open = storeOpen(settings?.serviceHours);
     const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", timeZone: "America/Sao_Paulo" }).format(new Date());
     return <>
-      <header className="workspace-page-heading overview-heading">
-        <div><p>{date}</p><h1>{access.tenant.tradeName}</h1></div>
-        <Link className="button secondary" href={`/cardapio/${slug}`}>Ver cardápio <ArrowUpRight size={17} aria-hidden /></Link>
+      <header className="workspace-page-heading overview-heading premium-hero">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="premium-hero-image" src={settings?.bannerUrl ?? "/premium-kitchen.webp"} alt="" referrerPolicy="no-referrer" />
+        <div className="premium-hero-content"><p>{date}</p><h1>{access.tenant.tradeName}</h1>
+          {open !== null && <p className="service-state" data-open={open}>{open ? "Aberto agora" : "Fechado agora"}</p>}
+          <Link className="button" href={`/cardapio/${slug}`}>Ver cardápio <ArrowUpRight size={17} aria-hidden /></Link>
+        </div>
       </header>
       {overview ? <>
+        <section className="premium-shortcuts" aria-label="Ações do restaurante">
+          {[
+            { title: "Cadastrar produto", href: base + "?secao=catalogo#novo-produto", icon: Plus },
+            { title: "Smart Import", href: base + "?secao=importar", icon: Sparkles },
+            { title: "Theme Studio", href: base + "?secao=tema", icon: Palette },
+            { title: "Mídia e galeria", href: base + "/imagens", icon: Camera },
+            { title: "WhatsApp", href: base + "?secao=whatsapp", icon: MessageCircle },
+            ...(owner ? [{ title: "Mercado Pago", href: base + "/pagamentos", icon: CreditCard }] : []),
+          ].map(({ title, href, icon: Icon }) => <Link key={title} href={href}><Icon size={21} aria-hidden /><strong>{title}</strong><ArrowUpRight size={15} aria-hidden /></Link>)}
+        </section>
         <section aria-label="Resumo da operação" className="overview-metrics">
           <article className="overview-metric overview-metric-primary"><Wallet size={21} aria-hidden /><p>Confirmado hoje</p><strong>{formatPrice(overview.today)}</strong><small>{overview.paidToday} {overview.paidToday === 1 ? "pedido pago hoje" : "pedidos pagos hoje"}</small></article>
           <article className="overview-metric"><ShoppingBag size={21} aria-hidden /><p>Pedidos registrados</p><strong>{overview.orderCount}</strong><small>Desde o início da operação</small></article>
@@ -79,6 +114,11 @@ export default async function RestaurantPanel({ params, searchParams }: {
         </section>
         <div className="overview-panels">
           <section className="panel overview-finance"><h2>Faturamento e pagamentos</h2><p>Pagamentos aprovados por data de confirmação, em São Paulo.</p>
+            {overview.daily.some((day) => day.cents > 0) ?
+              <ol className="premium-chart" aria-label="Faturamento confirmado nos últimos sete dias">{overview.daily.map(({ day, cents }) =>
+                <li key={day}><span className="chart-track"><span style={{ height: `${100 * cents / Math.max(...overview.daily.map((point) => point.cents))}%` }} /></span>
+                  <small>{day}</small><span className="chart-value">{formatPrice(cents)}</span></li>)}</ol>
+              : <p>Sem vendas confirmadas nos últimos sete dias.</p>}
             <dl><div><dt>Semana atual</dt><dd>{formatPrice(overview.week)}</dd></div><div><dt>Semana anterior completa</dt><dd>{formatPrice(overview.previousWeek)}</dd></div>
               <div><dt>Mês atual</dt><dd>{formatPrice(overview.month)}</dd></div><div><dt>Pagamentos pendentes</dt><dd>{formatPrice(overview.pending)}</dd></div></dl>
           </section>
@@ -145,7 +185,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
         })}</ul>
           : <div className="empty"><PackageOpen size={30} aria-hidden /><p>Nenhum produto cadastrado.</p></div>}
       </section>
-      {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} uploadUnavailable={uploadUnavailable} /></section>}
+      {mayEditMenu(access.role) && <section className="panel" id="novo-produto"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} uploadUnavailable={uploadUnavailable} /></section>}
     </div>
     {canEdit && <section className="panel branding-panel">
       <h2>Smart Import</h2>

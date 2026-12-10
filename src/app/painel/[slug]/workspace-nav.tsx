@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, BookOpen, Boxes, Calculator, ChefHat, CircleHelp, CreditCard, Image, LayoutDashboard, Menu, Moon, Package, PanelLeftClose, PanelLeftOpen, Printer, Settings, Sun, Users, Utensils } from "lucide-react";
+import { ArrowUpRight, BookOpen, Boxes, Calculator, ChefHat, CircleHelp, CreditCard, Image, LayoutDashboard, Menu, Moon, Package, PanelLeftClose, PanelLeftOpen, Printer, Settings, Sun, Users, Sparkles, Palette, MessageCircle, ClipboardList } from "lucide-react";
 
 export function WorkspaceNav({ slug, name, catalog, kitchen, owner }: {
   slug: string; name: string; catalog: boolean; kitchen: boolean; owner: boolean;
@@ -16,12 +16,13 @@ export function WorkspaceNav({ slug, name, catalog, kitchen, owner }: {
 
   useEffect(() => {
     const saved = localStorage.getItem("foodflow-panel-theme");
-    if (saved === "dark") document.body.dataset.panelTheme = saved;
+    if (saved === "dark" || saved === "light" || saved === "auto") document.body.dataset.panelTheme = saved;
     return () => { delete document.body.dataset.panelTheme; };
   }, []);
 
   function toggleTheme() {
-    const next = document.body.dataset.panelTheme === "dark" ? "light" : "dark";
+    const current = document.body.dataset.panelTheme;
+    const next = current === "dark" ? "light" : current === "light" ? "auto" : "dark";
     document.body.dataset.panelTheme = next;
     localStorage.setItem("foodflow-panel-theme", next);
   }
@@ -29,10 +30,14 @@ export function WorkspaceNav({ slug, name, catalog, kitchen, owner }: {
   const entries = [
     { label: "Visão geral", href: base, icon: LayoutDashboard, enabled: true, mobile: true },
     { label: "Produtos e categorias", href: base + "?secao=catalogo", icon: Package, enabled: catalog, mobile: true },
+    { label: "Pedidos", href: base + "/pedidos", icon: ClipboardList, enabled: catalog },
     { label: "Painel da cozinha", href: base + "/cozinha", icon: ChefHat, enabled: kitchen, mobile: true },
     { label: "Estoque e fichas", href: base + "/estoque", icon: Boxes, enabled: catalog },
     { label: "Rentabilidade", href: base + "/rentabilidade", icon: Calculator, enabled: catalog },
     { label: "Prévia do catálogo", href: base + "/previa", icon: BookOpen, enabled: catalog },
+    { label: "Smart Import", href: base + "?secao=importar", icon: Sparkles, enabled: catalog },
+    { label: "Theme Studio", href: base + "?secao=tema", icon: Palette, enabled: catalog },
+    { label: "Central WhatsApp", href: base + "?secao=whatsapp", icon: MessageCircle, enabled: catalog },
     { label: "Galeria de imagens", href: base + "/imagens", icon: Image, enabled: catalog },
     { label: "Configurações", href: base + "?secao=configuracoes", icon: Settings, enabled: catalog },
     { label: "Guia de configuração", href: base + "?secao=guia", icon: CircleHelp, enabled: catalog },
@@ -52,14 +57,24 @@ export function WorkspaceNav({ slug, name, catalog, kitchen, owner }: {
 
   return <aside className="workspace-nav no-print" data-collapsed={collapsed}>
     <Link className="workspace-brand" href="/painel" title="Meus restaurantes">
-      <span className="workspace-mark"><Utensils size={20} aria-hidden /></span>
-      <span><strong>FoodFlow Pro X</strong><small>{name}</small></span>
+      <span className="workspace-mark"><ChefHat size={25} aria-hidden /></span>
+      <span><strong>FoodFlow Pro <b>X</b></strong><small>{name}</small></span>
     </Link>
     <button className="workspace-collapse" type="button" onClick={() => setCollapsed(!collapsed)}
       aria-label={collapsed ? "Expandir menu" : "Recolher menu"} aria-expanded={!collapsed}>
       {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
     </button>
-    <nav className="workspace-links" aria-label="Módulos">{entries.map(navLink)}</nav>
+    <nav className="workspace-links" aria-label="Módulos">
+      {[
+        ["Operação", ["Visão geral", "Pedidos", "Painel da cozinha", "Impressão"]],
+        ["Catálogo", ["Produtos e categorias", "Smart Import", "Galeria de imagens", "Theme Studio", "Prévia do catálogo"]],
+        ["Comercial", ["Central WhatsApp", "Pagamentos de teste", "Rentabilidade"]],
+        ["Administração", ["Estoque e fichas", "Equipe", "Configurações", "Planos e configurações", "Guia de configuração"]],
+      ].map(([group, labels]) => {
+        const links = entries.filter((entry) => labels.includes(entry.label));
+        return links.length ? <div className="workspace-link-group" key={String(group)}><p>{group}</p>{links.map(navLink)}</div> : null;
+      })}
+    </nav>
     <nav className="workspace-mobile-bar" aria-label="Atalhos">
       {entries.filter((entry) => entry.mobile).map(navLink)}
       <button type="button" aria-controls="workspace-more" aria-expanded={more} onClick={() => setMore(!more)}>

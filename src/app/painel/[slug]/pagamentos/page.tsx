@@ -8,6 +8,7 @@ import { listFinancialReview } from "@/lib/financial-guard";
 import { formatPrice } from "@/lib/money";
 import { orderPayments, orders } from "@/lib/schema";
 import { requireUser } from "@/lib/session";
+import { MercadoPagoSettings } from "../../../mercado-pago-settings";
 import { PaymentActions } from "./forms";
 
 const quantity = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
@@ -44,6 +45,7 @@ export default async function Payments({ params }: { params: Promise<{ slug: str
   return <section className="menu">
     <Link href={`/painel/${slug}`}>Voltar ao painel</Link>
     <h1>Pagamentos de teste</h1>
+    <MercadoPagoSettings slug={slug} tenantId={access.tenant.id} />
     <details className="panel">
       <summary>Pagamentos que exigem revisão {review.length > 0 && `(${review.length}${review.length === 50 ? "+" : ""})`}</summary>
       {review.length ? <ul>{review.map((item) => <li key={item.id}>

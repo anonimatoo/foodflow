@@ -129,11 +129,12 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
     if (result.message && !product) setPhotoReset((version) => version + 1);
     return result;
   }, {});
-  return <form action={action} className="form" onSubmit={(event) => { if (uploadBusy) event.preventDefault(); }}>
+  return <form action={action} className="form premium-product-form" onSubmit={(event) => { if (uploadBusy) event.preventDefault(); }}>
     <fieldset className="promotion-fields"><legend>Informações principais</legend>
     <label>Nome<input name="name" required minLength={2} maxLength={100} defaultValue={product?.name} /></label>
     <label>Descrição<textarea name="description" maxLength={500} rows={3} defaultValue={product?.description} /></label>
     </fieldset>
+    <ProductPhotos key={photoReset} slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} onUploadBusy={setUploadBusy} />
     <fieldset className="promotion-fields"><legend>Receita e opções</legend>
     <label>Ingredientes<textarea name="ingredients" maxLength={500} rows={2} defaultValue={product?.ingredients} /></label>
     <label>Opções, tamanhos, sabores e adicionais
@@ -157,7 +158,6 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
     <label className="check-label"><input name="isActive" type="checkbox" defaultChecked={product?.isActive ?? true} /> Publicar produto</label>
     <label className="check-label"><input name="featured" type="checkbox" defaultChecked={product?.featured} /> Destacar no cardápio</label>
     </fieldset>
-    <ProductPhotos key={photoReset} slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} onUploadBusy={setUploadBusy} />
     <fieldset className="promotion-fields"><legend>Promoção agendada</legend>
       <label>Preço promocional<input name="promotionalPrice" inputMode="decimal" defaultValue={priceValue(product?.promotionalPriceCents)} /></label>
       <label>Início (horário de São Paulo)<input type="datetime-local" step="1" name="promoStartsAt" defaultValue={promotionPickerValue(product?.promoStartsAt)} /></label>

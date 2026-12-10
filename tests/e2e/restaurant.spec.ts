@@ -5,6 +5,11 @@ import { Client } from "pg";
 
 const password = "senha-local-de-teste";
 
+async function capture(page: Page, name: string) {
+  const directory = process.env.FOODFLOW_SCREENSHOT_DIR;
+  if (directory) await page.screenshot({ path: `${directory}/${name}.png` });
+}
+
 async function register(page: Page, slug: string, name: string) {
   await page.goto("/cadastro");
   await page.getByLabel("Nome fantasia").fill(name);
@@ -25,6 +30,7 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.getByLabel("Preço em reais").fill("32,90");
   await page.getByRole("button", { name: "Cadastrar produto" }).click();
   await expect(page.getByText("Produto cadastrado.", { exact: true })).toBeVisible();
+  await capture(page, "cadastro-produto-premium");
   await page.getByRole("link", { name: "Configurações", exact: true }).click();
   await page.getByLabel("WhatsApp público").fill("+55 (11) 98765-4321");
   await page.getByRole("button", { name: "Salvar identidade visual" }).click();
@@ -33,6 +39,7 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.getByRole("link", { name: "Visão geral" }).click();
   await page.getByRole("link", { name: "Ver cardápio" }).click();
   await expect(page.getByRole("heading", { name: "Hambúrguer artesanal" })).toBeVisible();
+  await capture(page, "cardapio-publico");
   await expect(page.getByRole("link", { name: "Falar pelo WhatsApp" })).toHaveAttribute("href", "https://wa.me/5511987654321");
 
   await page.getByRole("button", { name: "Adicionar uma unidade de Hambúrguer artesanal" }).click();
@@ -42,6 +49,7 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.reload();
   await page.getByRole("button", { name: "Conferir itens e preços" }).click();
   await expect(page.getByText("Subtotal")).toContainText("65,80");
+  await capture(page, "checkout");
 
   await page.goto("/painel/bistro-verde/planos");
   await page.getByLabel("Código do cupom").fill("VERDE10");
@@ -344,6 +352,7 @@ test("painel premium adapta a navegação e as métricas a nove larguras", async
   await expect(page.getByRole("heading", { name: "Cozinha Aurora" })).toBeVisible();
   await expect(page.getByRole("article").filter({ hasText: "Confirmado hoje" })).toContainText("124,00");
   await expect(page.getByText("Pagamentos pendentes").locator("..")).toContainText("68,50");
+  await expect(page.getByRole("list", { name: "Faturamento confirmado nos últimos sete dias" }).getByRole("listitem")).toHaveCount(7);
   await expect(page.getByText("Cogumelos frescos")).toBeVisible();
   await expect(page.getByText("Risoto de cogumelos")).toBeVisible();
   const images = process.env.FOODFLOW_SCREENSHOT_DIR;
@@ -553,4 +562,23 @@ test("reconhece o texto de uma foto local e PDF digitalizado sem enviar imagens"
   await page.getByLabel("PDF com texto selecionável").setInputFiles({ name: "cardapio.pdf", mimeType: "application/pdf", buffer: scanned });
   await expect(page.getByLabel("Texto para revisão")).toHaveValue(/Canja.*15,90/i, { timeout: 20_000 });
   expect(external).toEqual([]);
+});
+
+test("abre atalhos premium e simula o WhatsApp sem enviar mensagens", async ({ page }) => {
+  await register(page, "bistro-premium", "Bistrô Premium");
+  await page.getByRole("link", { name: "Pedidos", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Nenhum pedido registrado" })).toBeVisible();
+  await capture(page, "pedidos-premium");
+  await page.getByRole("link", { name: "Pagamentos de teste", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Mercado Pago" })).toBeVisible();
+  await capture(page, "mercado-pago");
+  await page.getByRole("link", { name: "Central WhatsApp", exact: true }).click();
+  await page.getByLabel("Mensagem de teste").fill("Quero falar com um atendente");
+  await page.getByRole("button", { name: "Simular resposta" }).click();
+  await expect(page.getByRole("status")).toContainText("Bistrô Premium");
+  await capture(page, "whatsapp-premium");
+  await page.getByRole("navigation", { name: "Módulos" }).getByRole("link", { name: "Smart Import" }).click();
+  await expect(page.getByRole("heading", { name: "Smart Import" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Módulos" }).getByRole("link", { name: "Theme Studio" }).click();
+  await expect(page.getByRole("heading", { name: "Theme Studio" })).toBeVisible();
 });

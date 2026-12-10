@@ -8,6 +8,7 @@ export const viewport: Viewport = { themeColor: "#17251f" };
 
 export const metadata: Metadata = {
   title: { default: "FoodFlow Pro", template: "%s | FoodFlow Pro" },
+  icons: { icon: "/foodflow-mark.svg" },
   description: "Seu WhatsApp vendendo. Sua cozinha produzindo.",
 };
 
