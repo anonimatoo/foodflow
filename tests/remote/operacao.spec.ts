@@ -20,7 +20,7 @@ async function restaurant(page: Page, id: string) {
 
 async function read(page: Page, path: string) {
   return page.evaluate(async (resource) => {
-    const response = await fetch(resource, { redirect: "manual" });
+    const response = await fetch(resource, { redirect: "manual", cache: "no-store" });
     return { status: response.status, body: response.ok && resource.endsWith(".csv") ? await response.text() : "" };
   }, path);
 }
@@ -30,7 +30,9 @@ function observeMutations(page: Page) {
     if (response.request().method() === "POST" && response.status() >= 400) {
       const ray = response.headers()["cf-ray"];
       const correlation = ray && /^[0-9a-f]{16,32}-[A-Z]{3}$/.test(ray) ? ` Ray ${ray}.` : "";
-      console.log(`${new Date().toISOString()} · Mutação de homologação retornou HTTP ${response.status()}.${correlation}`);
+      const id = response.headers()["x-foodflow-request-id"];
+      const request = id && /^[0-9a-f-]{36}$/.test(id) ? ` Requisição ${id}.` : "";
+      console.log(`${new Date().toISOString()} · Mutação de homologação retornou HTTP ${response.status()}.${correlation}${request}`);
     }
   });
 }
@@ -84,17 +86,24 @@ test("catálogo, responsividade e checkout sem pagamento", async ({ page, browse
       await page.getByRole("button", { name: "Cadastrar produto" }).click();
       await expect(page.getByText("Editar Produto HML", { exact: true })).toBeVisible();
 
+      const editor = page.getByText("Editar Produto HML", { exact: true }).locator("..");
+      await editor.locator("summary").click();
+      await editor.getByLabel("Preço em reais").fill("9,50");
+      const [update] = await Promise.all([
+        page.waitForResponse((response) => response.request().method() === "POST"
+          && new URL(response.url()).pathname === `/painel/${slug}`),
+        editor.getByRole("button", { name: "Salvar produto", exact: true }).click(),
+      ]);
+      expect(update.status()).toBeLessThan(400);
+
       const mobile = otherContext.pages()[0];
       await mobile.goto(`/cardapio/${slug}`);
-      await expect.poll(async () => {
-        await mobile.reload({ waitUntil: "domcontentloaded" });
-        return mobile.getByRole("heading", { name: "Produto HML" }).count();
-      }, { timeout: 12_000, message: "A publicação deve aparecer no cardápio de outra sessão" }).toBe(1);
+      await expect(mobile.getByRole("heading", { name: "Produto HML" })).toBeVisible();
       expect(await mobile.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
       await mobile.getByRole("button", { name: "Adicionar uma unidade de Produto HML" }).click();
       await mobile.getByRole("link", { name: "Ver carrinho · 1 item" }).click();
       await mobile.getByRole("button", { name: "Conferir itens e preços" }).click();
-      await expect(mobile.getByLabel("Total do pedido", { exact: true })).toHaveText(/8,50/);
+      await expect(mobile.getByLabel("Total do pedido", { exact: true })).toHaveText(/9,50/);
     });
   } finally {
     await otherContext.close();

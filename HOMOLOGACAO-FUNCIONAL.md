@@ -4,18 +4,11 @@ A infraestrutura do Worker, Hyperdrive e Neon foi aprovada pelo proprietário no
 
 ## Suíte automatizada sem pagamento
 
-No checkout do PR no Kali:
+O workflow **Homologação funcional remota** roda em Ubuntu 24.04 com Node.js 24 e Chromium instalado pelo Playwright. Cada execução realiza duas rodadas sequenciais dos quatro cenários, com zero retentativas. A aba Actions registra o status e a duração de cada cenário. O artefato JSON sanitizado fica disponível por sete dias. Uma rodada incompleta ou com falha reprova o job.
 
-```sh
-git fetch origin
-git switch feature/fundacao
-git pull --ff-only origin feature/fundacao
-npm ci
-npx playwright install chromium
-npm run test:homologacao
-```
+O disparo manual usa `gh workflow run homologacao-remota.yml --ref feature/fundacao` quando o arquivo estiver registrado na branch padrão do GitHub. Para validar o PR em rascunho antes desse registro, um push explícito com `[homologacao-remota]` no commit de ponta aciona a mesma execução na branch do PR. O workflow usa somente o Worker já publicado.
 
-O teste cobre cadastro de dois restaurantes, login, logout, revogação da sessão pelo fluxo de saída, categoria, produto, isolamento de painel e exportação, cardápio em 375 px, carrinho, cotação do checkout, equipe de cozinha, remoção de acesso, compra de insumo, estoque, CSV, ficha e preenchimento do simulador. A suíte não envia pedidos ou aciona Pix, cartão, OAuth, dispositivos de impressão ou webhooks. Registre o commit em teste e a versão publicada do Worker ao coletar evidências.
+A suíte cobre cadastro, login, logout, isolamento, categoria, cadastro e edição de produto, cardápio em 375 px, carrinho, cotação de checkout, acesso e revogação de equipe, compra de insumo, estoque, CSV, ficha e simulador. Associe a evidência à revisão da suíte e à versão efetivamente publicada do Worker.
 
 ## Sandbox financeiro, administração e impressão
 
@@ -39,17 +32,24 @@ Separe resultados locais, remotos, sandbox do provedor e hardware físico. Os li
 - [Configuração Mercado Pago de homologação](MERCADO-PAGO.md)
 - [Agente local ESC/POS](PRINT-CENTER.md)
 
-## Diagnosticar falhas em ações do painel
-
-Se uma escrita falhar, a suíte informa apenas o status HTTP da ação e o caso em execução. Para correlacionar falhas com limites do Worker, abra o Tail no Kali durante a execução e retenha somente status e resultado do runtime:
-
-```sh
-npx --no-install wrangler tail --config wrangler.homologacao.jsonc --format json |
-  jq -c --unbuffered 'select(.event.request.method == "POST") | {outcome, status: .event.response.status}'
-```
-
-Guarde somente a saída filtrada. O comando omite cabeçalhos, cookies, parâmetros e mensagens brutas.
-
 ## Primeira execução remota
 
 Na revisão publicada após a correção do Hyperdrive, cadastro, login, logout, acesso protegido e isolamento entre restaurantes passaram. A equipe de cozinha recebeu o acesso esperado e teve o CSV de estoque bloqueado. A ação de remoção apresentou erro no painel e o acesso de cozinha ainda respondeu 200 naquela rodada. A ficha técnica apresentou erro antes da confirmação de gravação, após compra e leitura do CSV bem-sucedidas. O catálogo também apresentou erro intermitente no painel durante o fluxo de publicação. Checkout remoto, responsividade completa, validação financeira, impressão e administração positiva seguem em aberto. Nenhuma medida de CPU ou memória foi inferida dos sintomas.
+
+### Auditoria das operações críticas
+
+A configuração de homologação habilita a auditoria por `FOODFLOW_RUNTIME_AUDIT`. O Worker gera um identificador aleatório para cada POST no painel. As ações de produto, categoria, equipe e estoque registram apenas operação, etapa, duração, estado, confirmação de persistência e código sanitizado quando houver falha. Um erro de revalidação após persistência informa que o registro já foi gravado. A operação nunca é repetida pelo servidor. As durações são de relógio e incluem espera de rede e banco; CPU e memória precisam das métricas da Cloudflare.
+
+Após publicar o commit de auditoria no Worker existente, abra este Tail no primeiro terminal Kali:
+
+```sh
+npx --no-install wrangler tail --config wrangler.homologacao.jsonc --format json |
+  jq -c --unbuffered '
+    . as $tail |
+    {event:"cloudflare.outcome", outcome:$tail.outcome, status:$tail.event.response.status}
+      , ($tail.logs[]?.message[]? | strings | fromjson?
+         | select(.event == "foodflow.request" or .event == "foodflow.mutation" or .event == "foodflow.pool_cleanup")
+         | {event, requestId, operation, phase, persisted, durationMs, status, failure})'
+```
+
+Dispare o workflow pelo GitHub e compare os identificadores de correlação do artefato com a saída filtrada do Tail. O tempo do navegador e a duração das ações são tempos decorridos. Consulte o painel Cloudflare para CPU, memória e limites efetivamente observados.

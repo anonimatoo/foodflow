@@ -40,7 +40,7 @@ try {
     compatibility_date: "2026-12-07",
     compatibility_flags: ["nodejs_compat"],
     assets: { directory: resolve(".open-next/assets"), binding: "ASSETS" },
-    vars: { FOODFLOW_ENVIRONMENT: "homologacao", FOODFLOW_HOMOLOGATION_CHECK_SECRET: fixture, FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE: "true",
+    vars: { FOODFLOW_ENVIRONMENT: "homologacao", FOODFLOW_RUNTIME_AUDIT: "true", FOODFLOW_HOMOLOGATION_CHECK_SECRET: fixture, FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE: "true",
       MP_ENVIRONMENT: "sandbox", FOODFLOW_FINANCE_JOB_SECRET: fixture },
     hyperdrive: [{ binding: "NEON_HYPERDRIVE", id: "00000000000000000000000000000000", localConnectionString: restricted.href }],
   }), { mode: 0o600 });
@@ -92,6 +92,12 @@ try {
       await admin.query("alter role foodflow_homolog_runtime nocreatedb");
       await admin.query("grant UPDATE on public.order_payments to foodflow_homolog_runtime");
       await admin.end();
+    }
+    const callerId = "11111111-1111-1111-1111-111111111111";
+    const panelPost = await fetch(`${base}/painel`, { method: "POST", redirect: "manual", headers: { "x-foodflow-request-id": callerId } });
+    const requestId = panelPost.headers.get("x-foodflow-request-id");
+    if (!requestId || requestId === callerId || !/^[0-9a-f-]{36}$/.test(requestId)) {
+      throw new Error("O Worker não gerou o identificador da requisição do painel.");
     }
     const finance = await fetch(`${base}/api/internal/finance`, { method: "POST", headers: { authorization: `Bearer ${fixture}` } });
     if (!finance.ok || (await finance.json()).checked !== 0) throw new Error("A verificação do lote financeiro desativado falhou.");

@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { after } from "next/server";
 import { databaseUrl, vercelHomologationDatabaseUrl } from "./database-url";
 import { hyperdriveConnection, verifyHyperdriveRole } from "./hyperdrive-role";
+import { probeFailure } from "./homologation-diagnostics";
 import { neonPool } from "./neon-pool";
 import * as schema from "./schema";
 
@@ -39,7 +40,15 @@ export function db() {
     const workerDb = connect(workerDatabaseConnection(context), true, env.FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE === "true");
     workerPools.set(context.ctx, workerDb);
     // Register cleanup with Next's request lifecycle to avoid cross-request sockets on Workers.
-    after(async () => { await workerDb.$client.end(); });
+    after(async () => {
+      const started = performance.now();
+      try {
+        await workerDb.$client.end();
+      } catch (error) {
+        const failure = probeFailure("encerramento", error);
+        console.error(JSON.stringify({ event: "foodflow.pool_cleanup", durationMs: Math.round(performance.now() - started), failure }));
+      }
+    });
     return workerDb;
   }
   if (!database) {

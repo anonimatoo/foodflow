@@ -1,5 +1,7 @@
 "use server";
 
+import { auditMutation } from "@/lib/operation-audit";
+
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { authenticate, createRestaurant, createTeamAccount } from "@/lib/accounts";
@@ -65,31 +67,39 @@ function refreshMenu(slug: string) {
 }
 
 export async function updateCatalogProduct(slug: string, productId: string | null, _: FormState, form: FormData): Promise<FormState> {
-  const tenantId = await editableTenant(slug);
-  if (productId && !z.uuid().safeParse(productId).success) notFound();
-  const input = catalogProductInput.safeParse({
-    ...Object.fromEntries(form), isActive: form.has("isActive"), featured: form.has("featured"),
+  return auditMutation("catalog.product", async (advance) => {
+    const tenantId = await editableTenant(slug);
+    if (productId && !z.uuid().safeParse(productId).success) notFound();
+    const input = catalogProductInput.safeParse({
+      ...Object.fromEntries(form), isActive: form.has("isActive"), featured: form.has("featured"),
+    });
+    if (!input.success) return { error: "Revise os dados, o valor e o período da promoção." };
+    advance("persistência");
+    const { price, promotionalPrice, imageUrl, ...details } = input.data;
+    const saved = await saveProduct(tenantId, {
+      ...details, priceCents: price, promotionalPriceCents: promotionalPrice, imageUrl: imageUrl || null,
+    }, productId ?? undefined);
+    if (!saved) return { error: "Produto ou categoria indisponível neste restaurante." };
+    advance("revalidação");
+    refreshMenu(slug);
+    return { message: productId ? "Produto atualizado." : "Produto cadastrado." };
   });
-  if (!input.success) return { error: "Revise os dados, o valor e o período da promoção." };
-  const { price, promotionalPrice, imageUrl, ...details } = input.data;
-  const saved = await saveProduct(tenantId, {
-    ...details, priceCents: price, promotionalPriceCents: promotionalPrice, imageUrl: imageUrl || null,
-  }, productId ?? undefined);
-  if (!saved) return { error: "Produto ou categoria indisponível neste restaurante." };
-  refreshMenu(slug);
-  return { message: productId ? "Produto atualizado." : "Produto cadastrado." };
 }
 
 export async function addCategory(slug: string, _: FormState, form: FormData): Promise<FormState> {
-  const tenantId = await editableTenant(slug);
-  const input = categoryInput.safeParse(Object.fromEntries(form));
-  if (!input.success) return { error: "Revise o nome e a posição da categoria." };
-  const { name, parentId, sortOrder } = input.data;
-  if (!await createCategory(tenantId, name, parentId, sortOrder)) {
-    return { error: "A categoria já existe ou a categoria principal é inválida." };
-  }
-  refreshMenu(slug);
-  return { message: "Categoria criada." };
+  return auditMutation("catalog.category", async (advance) => {
+    const tenantId = await editableTenant(slug);
+    const input = categoryInput.safeParse(Object.fromEntries(form));
+    if (!input.success) return { error: "Revise o nome e a posição da categoria." };
+    advance("persistência");
+    const { name, parentId, sortOrder } = input.data;
+    if (!await createCategory(tenantId, name, parentId, sortOrder)) {
+      return { error: "A categoria já existe ou a categoria principal é inválida." };
+    }
+    advance("revalidação");
+    refreshMenu(slug);
+    return { message: "Categoria criada." };
+  });
 }
 
 export async function copyCatalogProduct(slug: string, productId: string) {

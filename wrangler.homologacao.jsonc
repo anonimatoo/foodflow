@@ -12,6 +12,7 @@
   "hyperdrive": [{ "binding": "NEON_HYPERDRIVE", "id": "bf4392be130b4262beee90bb5dd3aabd" }],
   "vars": {
     "FOODFLOW_ENVIRONMENT": "homologacao",
+    "FOODFLOW_RUNTIME_AUDIT": "true",
     "FOODFLOW_REQUIRE_RESTRICTED_DB_ROLE": "true",
     "APP_URL": "https://foodflow-pro-homologacao.csevolucao03.workers.dev",
     "NEXT_PUBLIC_APP_URL": "https://foodflow-pro-homologacao.csevolucao03.workers.dev",
