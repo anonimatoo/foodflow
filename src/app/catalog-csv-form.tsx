@@ -5,25 +5,100 @@ import { formatPrice } from "@/lib/money";
 import { PdfCatalogInput } from "./pdf-catalog-input";
 import { importCatalog } from "./catalog-csv-actions";
 
-export function CatalogCsvForm({ slug }: { slug: string }) {
+type Source = "csv" | "json" | "xlsx" | "pdf";
+const accepts = { csv: ".csv,text/csv", json: ".json,application/json", xlsx: ".xlsx", pdf: ".pdf" };
+
+async function workbookFile(file: File) {
+  if (!file.size || file.size > 2 * 1024 * 1024) throw new Error("Escolha um XLSX de até 2 MiB.");
+  const data = await file.arrayBuffer();
+  const worker = new Worker(new URL("./catalog-xlsx.worker.ts", import.meta.url), { type: "module" });
+  try {
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("A leitura do XLSX excedeu 10 segundos.")), 10_000);
+      worker.onmessage = ({ data: result }) => {
+        clearTimeout(timeout);
+        if (Array.isArray(result.rows)) resolve(result.rows);
+        else reject(new Error(result.error || "A planilha está inválida."));
+      };
+      worker.onerror = () => {
+        clearTimeout(timeout);
+        reject(new Error("Não foi possível ler a planilha."));
+      };
+      worker.postMessage(data, [data]);
+    });
+    return new File([JSON.stringify(rows)], "planilha-extraida.json", { type: "application/json" });
+  } finally { worker.terminate(); }
+}
+
+export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?: {
+  id: string; source: string; count: number; createdAt: Date; withdrawnAt: Date | null;
+}[] }) {
   const [selected, setSelected] = useState<File | null>(null);
-  const [fromPdf, setFromPdf] = useState(false);
+  const [source, setSource] = useState<Source>("csv");
+  const [error, setError] = useState("");
+  const [reading, setReading] = useState(false);
+  const [ready, setReady] = useState(false);
   const [state, action, pending] = useActionState(importCatalog.bind(null, slug), {});
-  return <form className="form" action={(data) => { if (selected) data.set("csv", selected);
-    if (fromPdf) data.set("source", "pdf");
-    action(data); }}>
-    <label>Arquivo CSV<input name="csv" type="file" accept=".csv,text/csv" onChange={(event) => { setSelected(event.currentTarget.files?.[0] ?? null); setFromPdf(false); }} /></label>
-    <PdfCatalogInput onReviewed={(file) => { setSelected(file); setFromPdf(true); }} />
-    {fromPdf && <p>Itens do PDF preparados. Valide a lista antes de importar.</p>}
-    <p>A importação cria novos rascunhos para revisão.</p>
-    {state.error && <p className="error" role="alert">{state.error}</p>}
-    {state.message && <p role="status">{state.message}</p>}
-    {state.preview && <ul className="product-list">{state.preview.map((row, index) =>
-      <li key={index}>{row.name}<strong>{formatPrice(row.priceCents)}</strong></li>,
-    )}</ul>}
-    <div className="actions">
-      <button className="button secondary" name="intent" value="preview" disabled={pending}>Validar CSV</button>
-      {state.preview && <button className="button" name="intent" value="import" disabled={pending}>Importar rascunhos</button>}
-    </div>
-  </form>;
+  return <>
+    <form className="form smart-import" action={(data) => {
+      if (data.get("intent") === "preview") setReady(true);
+      if (selected) data.set("csv", selected);
+      data.set("source", source);
+      action(data);
+    }}>
+      <fieldset disabled={reading || pending} className="promotion-fields">
+        <legend>1. Escolha a origem</legend>
+        <label>Formato<select value={source} onChange={(event) => {
+          setSource(event.currentTarget.value as Source); setSelected(null); setError(""); setReady(false);
+        }}><option value="csv">CSV do FoodFlow</option><option value="xlsx">Planilha XLSX</option>
+          <option value="json">JSON estruturado</option><option value="pdf">PDF com texto ou texto copiado</option></select></label>
+        {source !== "pdf" && <label>Arquivo {source.toUpperCase()}<input key={source} type="file" accept={accepts[source]} onChange={async (event) => {
+          const file = event.currentTarget.files?.[0];
+          setSelected(null); setError(""); setReady(false);
+          if (!file) return;
+          if (source !== "xlsx") { setSelected(file); return; }
+          setReading(true);
+          try { setSelected(await workbookFile(file)); }
+          catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler o XLSX."); }
+          finally { setReading(false); }
+        }} /></label>}
+        {source === "pdf" && <PdfCatalogInput onReviewed={(file) => { setSelected(file); setReady(false); }} />}
+      </fieldset>
+      {reading && <p role="status">Preparando a primeira aba no navegador…</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {ready && state.error && <p className="error" role="alert">{state.error}</p>}
+      {state.message && <p role="status">{state.message}</p>}
+      <div className="actions">
+        <button className="button secondary" name="intent" value="preview" disabled={pending || reading || !selected}>
+          {source === "csv" || source === "pdf" ? "Validar CSV" : "Validar arquivo"}
+        </button>
+      </div>
+      {ready && state.preview && <fieldset className="promotion-fields">
+        <legend>2. Revise os produtos e confirme</legend>
+        <p>{state.preview.length} registros reconhecidos. Os itens novos entram como rascunhos.</p>
+        <ul className="product-list">{state.preview.map((row, index) =>
+          <li key={index}><span>{row.name}{row.category && ` · ${row.category}`}
+            <small>{row.duplicate ? " · Duplicado" : ""}{row.imageMissing ? " · Sem foto" : ""}</small>
+          </span><strong>{formatPrice(row.priceCents)}</strong></li>,
+        )}</ul>
+        {state.preview.some((row) => row.duplicate) && <label className="check-label">
+          <input type="checkbox" name="skipDuplicates" /> Ignorar duplicados e importar só produtos novos
+        </label>}
+        <button className="button" name="intent" value="import" disabled={pending}>Importar rascunhos</button>
+      </fieldset>}
+    </form>
+    {history.length > 0 && <section><h3>Importações recentes</h3><ul className="catalog-import-history">
+      {history.map((batch) => <li key={batch.id}>
+        <span>{batch.source.toUpperCase()} · {batch.count} produtos · {batch.createdAt.toLocaleDateString("pt-BR")}
+          {batch.withdrawnAt && " · Retirada concluída"}</span>
+        {!batch.withdrawnAt && <form action={action} onSubmit={(event) => {
+          if (!window.confirm("Retirar os rascunhos que ainda estão como foram importados?")) event.preventDefault();
+          else setReady(true);
+        }}>
+          <input type="hidden" name="batch" value={batch.id} />
+          <button className="button secondary" name="intent" value="withdraw" disabled={pending}>Desfazer importação</button>
+        </form>}
+      </li>)}
+    </ul></section>}
+  </>;
 }

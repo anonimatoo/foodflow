@@ -31,7 +31,7 @@ async function preparePhoto(photo: Photo) {
   } finally { bitmap.close(); }
 }
 
-export function PhotoUpload({ slug, unavailable, limit = batchLimit, onUploaded }: { slug: string; unavailable?: string; limit?: number; onUploaded?: (photo: UploadedPhoto) => void }) {
+export function PhotoUpload({ slug, unavailable, limit = batchLimit, onUploaded, onBusy }: { slug: string; unavailable?: string; limit?: number; onUploaded?: (photo: UploadedPhoto) => void; onBusy?: (busy: boolean) => void }) {
   const camera = useRef<HTMLInputElement>(null);
   const urls = useRef(new Set<string>());
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -70,6 +70,7 @@ export function PhotoUpload({ slug, unavailable, limit = batchLimit, onUploaded 
 
   async function upload() {
     if (!photos.length || photos.length > limit || unavailable || progress !== null) return;
+    onBusy?.(true);
     setProgress(0);
     setTotal(photos.length);
     setError("");
@@ -97,6 +98,7 @@ export function PhotoUpload({ slug, unavailable, limit = batchLimit, onUploaded 
     }
     setPhotos(remaining);
     setProgress(null);
+    onBusy?.(false);
     const successes = photos.length - remaining.length;
     if (successes) setReport(successes === 1 ? "1 foto enviada." : `${successes} fotos enviadas.`);
     if (failures.size) setError([...failures].join(" "));

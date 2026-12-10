@@ -2,28 +2,45 @@
 
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
-import { createHash } from "node:crypto";
+import { z } from "zod";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
-import { applyCatalogCsv, csvLimitBytes, inspectCatalogCsv } from "@/lib/catalog-csv";
+import { csvLimitBytes } from "@/lib/catalog-csv";
+import { catalogImportDigest, commitSmartCatalog, readSmartCatalog, reviewSmartCatalog, withdrawSmartBatch } from "@/lib/smart-import";
 import { requireUser } from "@/lib/session";
 
-type CsvState = { digest?: string; error?: string; message?: string; preview?: { name: string; priceCents: number }[] };
+type CsvState = { digest?: string; error?: string; message?: string; preview?: {
+  name: string; priceCents: number; category?: string; duplicate: boolean; imageMissing: boolean;
+}[] };
 
 export async function importCatalog(slug: string, previous: CsvState, form: FormData): Promise<CsvState> {
-  const access = await restaurantAccess(await requireUser(), slug);
+  const actor = await requireUser();
+  const access = await restaurantAccess(actor, slug);
   if (!access || !mayEditMenu(access.role)) notFound();
-  const file = form.get("csv");
-  if (!(file instanceof File) || !file.size || file.size > csvLimitBytes) return { error: "Escolha um CSV de até 128 KiB." };
-  const content = await file.text();
-  const fromPdf = form.get("source") === "pdf";
-  const digest = createHash("sha256").update(fromPdf ? "pdf\0" : "csv\0").update(content).digest("hex");
-  if (form.get("intent") === "import" && previous.digest === digest) {
-    const result = await applyCatalogCsv(access.tenant.id, content, fromPdf);
-    if ("error" in result) return { error: result.error };
+  if (form.get("intent") === "withdraw") {
+    const batch = z.uuid().safeParse(form.get("batch"));
+    const result = batch.success && await withdrawSmartBatch(access.tenant.id, batch.data);
+    if (!result) return { error: "Importação indisponível." };
     revalidatePath(`/painel/${slug}`);
-    return { message: `${result.count} produtos importados como rascunho.` };
+    return { message: `${result.withdrawn} rascunhos retirados. ${result.kept} itens alterados ou utilizados foram preservados.` };
   }
-  const result = inspectCatalogCsv(content);
-  if (!result.values) return { error: result.error };
-  return { digest, preview: result.values.map(({ name, priceCents }) => ({ name, priceCents })) };
+  const file = form.get("csv");
+  if (!(file instanceof File) || !file.size || file.size > csvLimitBytes) return { error: "Escolha um arquivo de até 128 KiB após a extração." };
+  const source = z.enum(["csv", "pdf", "json", "xlsx"]).catch("csv").parse(form.get("source"));
+  const result = readSmartCatalog(await file.text(), source);
+  if ("error" in result) return { error: result.error };
+  const digest = source + ":" + catalogImportDigest(result.values);
+  if (form.get("intent") === "import" && previous.digest === digest) {
+    try {
+      const saved = await commitSmartCatalog(access.tenant.id, actor, source, result.values, form.has("skipDuplicates"));
+      if ("error" in saved) return { ...previous, error: saved.error };
+      if ("duplicateBatch" in saved) return { message: "O conteúdo já foi registrado no histórico de importações." };
+      revalidatePath(`/painel/${slug}`);
+      return { message: `${saved.count} produtos importados como rascunho.` };
+    } catch {
+      return { ...previous, error: "A importação foi interrompida. O lote não foi gravado." };
+    }
+  }
+  const rows = await reviewSmartCatalog(access.tenant.id, result.values);
+  return { digest, preview: rows.map(({ product, duplicate }) =>
+    ({ name: product.name, priceCents: product.priceCents, category: product.category, duplicate, imageMissing: !product.imageUrl })) };
 }

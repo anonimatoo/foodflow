@@ -40,6 +40,7 @@
     "csv-parse": "7.0.3",
     "csv-stringify": "6.9.0",
     "drizzle-orm": "0.45.4",
+    "fflate": "0.8.4",
     "image-size": "2.3.0",
     "lucide-react": "1.89.0",
     "mercadopago": "3.7.0",
@@ -49,6 +50,7 @@
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "read-excel-file": "9.3.25",
     "zod": "4.6.7"
   },
   "devDependencies": {

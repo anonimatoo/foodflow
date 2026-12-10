@@ -10,7 +10,7 @@ async function extractPdfText(file: File) {
   const pdfWorker = pdf.PDFWorker.create({ port: worker });
   const task = pdf.getDocument({ data: await file.arrayBuffer(), worker: pdfWorker,
     disableFontFace: true, useWasm: false, isOffscreenCanvasSupported: false });
-  try {
+  async function readDocument() {
     if ((await task.promise).numPages > 15) throw new Error("Escolha um PDF com até 15 páginas.");
     const document = await task.promise;
     const pages: string[] = [];
@@ -29,7 +29,14 @@ async function extractPdfText(file: File) {
       pages.push(text.trim());
     }
     return pages.join("\n").trim();
+  }
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([readDocument(), new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => reject(new Error("O PDF excedeu o tempo de leitura.")), 15_000);
+    })]);
   } finally {
+    clearTimeout(deadline);
     try { await task.destroy(); } finally {
       pdfWorker.destroy();
       worker.terminate();

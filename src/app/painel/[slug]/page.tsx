@@ -5,10 +5,12 @@ import { mayEditMenu } from "@/lib/access";
 import { catalogIngredientCosts, catalogSalesInsights } from "@/lib/catalog-insights";
 import { listCategories } from "@/lib/catalog";
 import { listProducts, restaurantSettings } from "@/lib/menu";
+import { listSmartBatches } from "@/lib/smart-import";
 import { listMenuAssets, mediaAvailability } from "@/lib/media";
 import { formatPrice } from "@/lib/money";
 import { restaurantOverview } from "@/lib/restaurant-overview";
 import { workspaceAccess } from "./workspace-access";
+import { MenuThemeEditor } from "../../menu-theme-editor";
 import { CatalogCsvForm } from "../../catalog-csv-form";
 import { BudgetSettings } from "../../budget-settings";
 import { WhatsAppGuide } from "../../whatsapp-guide";
@@ -53,6 +55,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
     const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
     return <><header className="workspace-page-heading"><h1>Configurações</h1></header>
       <section className="panel branding-panel"><h2>Identidade visual e contato</h2><BrandingForm slug={slug} settings={settings} gallery={gallery} /></section>
+      <MenuThemeEditor slug={slug} name={access.tenant.tradeName} current={settings?.menuTheme} logo={settings?.logoUrl} banner={settings?.bannerUrl} />
       <section className="panel branding-panel"><h2>Horários e entrega</h2><ServiceForm slug={slug} settings={settings} /></section>
       <WhatsAppGuide slug={slug} />
       {owner && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
@@ -112,7 +115,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
     </>;
   }
 
-  const [products, categories, assets, ingredientCosts] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id), listMenuAssets(access.tenant.id), catalogIngredientCosts(access.tenant.id)]);
+  const [products, categories, assets, ingredientCosts, importHistory] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id), listMenuAssets(access.tenant.id), catalogIngredientCosts(access.tenant.id), listSmartBatches(access.tenant.id)]);
   const gallery = assets.map(({ id, url, createdAt }) => ({ id, url, createdAt }));
   const media = mediaAvailability();
   const uploadUnavailable = media.available ? undefined : media.detail;
@@ -145,9 +148,9 @@ export default async function RestaurantPanel({ params, searchParams }: {
       {mayEditMenu(access.role) && <section className="panel"><h2>Novo produto</h2><ProductForm slug={slug} categories={categories} gallery={gallery} uploadUnavailable={uploadUnavailable} /></section>}
     </div>
     {canEdit && <section className="panel branding-panel">
-      <h2>Importar e exportar produtos</h2>
+      <h2>Smart Import</h2>
       <div className="actions"><a href={`/painel/${slug}/catalogo.csv?modelo`}>Baixar modelo CSV</a><a href={`/painel/${slug}/catalogo.csv`}>Exportar produtos</a></div>
-      <CatalogCsvForm slug={slug} />
+      <CatalogCsvForm slug={slug} history={importHistory} />
     </section>}
     {canEdit && <section className="panel branding-panel"><h2>Categorias</h2>
       <ol className="category-order">{categories.map((category) => <li key={category.id}>

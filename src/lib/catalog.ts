@@ -42,14 +42,14 @@ export async function saveProduct(tenantId: string, values: Omit<typeof products
       return true;
     }
     const [saved] = await tx.update(products).set(payload)
-      .where(and(eq(products.tenantId, tenantId), eq(products.id, productId))).returning({ id: products.id });
+      .where(and(eq(products.tenantId, tenantId), eq(products.id, productId), eq(products.importWithdrawn, false))).returning({ id: products.id });
     return Boolean(saved);
   });
 }
 
 export async function duplicateProduct(tenantId: string, productId: string) {
   return withMediaLock(tenantId, async (tx) => {
-  const [source] = await tx.select().from(products).where(and(eq(products.tenantId, tenantId), eq(products.id, productId)));
+  const [source] = await tx.select().from(products).where(and(eq(products.tenantId, tenantId), eq(products.id, productId), eq(products.importWithdrawn, false)));
   if (!source) return false;
   const { id: ignoredId, ...details } = source;
   void ignoredId;
@@ -65,7 +65,7 @@ export async function quickProduct(tenantId: string, productId: string, priceCen
     promotionalPriceCents: sql`case when ${removePromo} then null else ${products.promotionalPriceCents} end`,
     promoStartsAt: sql`case when ${removePromo} then null else ${products.promoStartsAt} end`,
     promoEndsAt: sql`case when ${removePromo} then null else ${products.promoEndsAt} end`,
-  }).where(and(eq(products.id, productId), eq(products.tenantId, tenantId))).returning({ id: products.id });
+  }).where(and(eq(products.id, productId), eq(products.importWithdrawn, false), eq(products.tenantId, tenantId))).returning({ id: products.id });
   return Boolean(updated);
 }
 
@@ -95,7 +95,7 @@ export async function moveCatalogEntry(tenantId: string, kind: "produto" | "cate
       ? await tx.select({ group: products.featured }).from(products).where(scope)
       : await tx.select({ group: menuCategories.parentId }).from(menuCategories).where(scope);
     if (!target) return false;
-    const inGroup = kind === "produto" ? eq(products.featured, target.group === true)
+    const inGroup = kind === "produto" ? and(eq(products.featured, target.group === true), eq(products.importWithdrawn, false))
       : typeof target.group === "string" ? eq(menuCategories.parentId, target.group) : isNull(menuCategories.parentId);
     const entries = await tx.select({ id: table.id }).from(table)
       .where(and(eq(table.tenantId, tenantId), inGroup))

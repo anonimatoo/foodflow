@@ -10,6 +10,7 @@ import { mayEditMenu, restaurantAccess } from "@/lib/access";
 import { moveCatalogEntry, createCategory, duplicateProduct, quickProduct, saveProduct } from "@/lib/catalog";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { menuThemeInput } from "@/lib/menu-theme";
 import { tenantSettings } from "@/lib/schema";
 import { endSession, requireUser, startSession } from "@/lib/session";
 import { brandingInput, catalogProductInput, categoryInput, credentials, productInput, registration, serviceInput } from "@/lib/validation";
@@ -165,4 +166,15 @@ export async function reorderCatalog(slug: string, kind: "produto" | "categoria"
   if (!z.uuid().safeParse(id).success || (direction !== "up" && direction !== "down") ||
       (kind !== "produto" && kind !== "categoria")) notFound();
   if (await moveCatalogEntry(tenantId, kind, id, direction === "up" ? -1 : 1)) refreshMenu(slug);
+}
+
+
+export async function saveMenuTheme(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const tenantId = await editableTenant(slug);
+  const parsed = menuThemeInput.safeParse({ ...Object.fromEntries(form), highlights: form.has("highlights") });
+  if (!parsed.success) return { error: "Revise as cores e as opções do tema." };
+  await db().insert(tenantSettings).values({ tenantId, menuTheme: parsed.data })
+    .onConflictDoUpdate({ target: tenantSettings.tenantId, set: { menuTheme: parsed.data } });
+  refreshMenu(slug);
+  return { message: "Tema salvo e aplicado ao cardápio." };
 }

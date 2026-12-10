@@ -78,7 +78,7 @@ function searchText(value: string) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR").trim();
 }
 
-export function MenuCart({ slug, products, categories = [], bestSellers = [], preview = false }: { slug: string; products: Product[]; categories?: Category[]; bestSellers?: string[]; preview?: boolean }) {
+export function MenuCart({ slug, products, categories = [], bestSellers = [], preview = false, showHighlights = true }: { slug: string; products: Product[]; categories?: Category[]; bestSellers?: string[]; preview?: boolean; showHighlights?: boolean }) {
   const { items, change } = useCart(slug);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const [search, setSearch] = useState("");
@@ -109,8 +109,8 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pr
       return <li className="panel menu-item" key={product.id}>
         <ProductGallery key={product.id} product={product} />
         <div>
-          {product.featured && <p className="menu-tag">Em destaque</p>}
-          {bestSellers.includes(product.id) && <p className="menu-tag">Entre os mais pedidos</p>}
+          {showHighlights && product.featured && <p className="menu-tag">Em destaque</p>}
+          {showHighlights && bestSellers.includes(product.id) && <p className="menu-tag">Entre os mais pedidos</p>}
           <h2>{product.name}</h2><p>{product.description}</p>
           {product.ingredients && <p><small>Ingredientes: {product.ingredients}</small></p>}
           {product.comboItems.length > 0 && <p><small>Inclui: {product.comboItems.join(", ")}</small></p>}

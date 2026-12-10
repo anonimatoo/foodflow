@@ -207,3 +207,20 @@ main:has(.workbench) { width: 100%; }
 .public-menu .cart-bar .button { box-shadow: 0 6px 24px #17251f32; }
 .skip-content { position: fixed; top: .75rem; left: .75rem; z-index: 50; padding: .65rem .9rem; border-radius: .5rem; color: #17251f; background: #fff; transform: translateY(-180%); }
 .skip-content:focus { transform: none; }
+.theme-editor-grid { display: grid; gap: 1.2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.theme-colors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.theme-preview, .public-menu.themed-menu { background: var(--theme-bg); color: var(--theme-ink); border-radius: var(--theme-radius); }
+.theme-preview, .public-menu.themed-menu { padding-inline: clamp(.75rem, 2vw, 1.25rem); }
+.theme-preview { padding-block: .8rem; display: grid; gap: .85rem; position: sticky; top: .75rem; }
+.themed-menu > :is(p, footer) { color: var(--theme-ink); }
+.themed-menu :is(.public-menu-hero, .panel, .catalog-filters :is(input, select)) { background: var(--theme-surface); color: var(--theme-surface-ink); border-radius: var(--theme-radius); }
+.themed-menu :is(.public-menu-hero, .panel) :is(p, small, strong, a, del) { color: var(--theme-surface-ink); }
+.themed-menu .public-menu-hero .button.secondary { color: var(--theme-surface-ink); background: var(--theme-surface); }
+.themed-menu .button:not(.secondary), .themed-menu .category-strip button[aria-pressed="true"] { color: var(--theme-button-ink); background: var(--theme-button); }
+.themed-menu .menu-tag { color: var(--theme-secondary-ink) !important; background: var(--theme-secondary); border-radius: .4rem; padding: .1rem .35rem; width: fit-content; }
+.themed-menu[data-layout="list"] .menu-grid { grid-template-columns: minmax(0, 1fr); }
+.themed-menu[data-cart="inline"] .cart-bar { position: static; }
+.theme-sample { cursor: default; margin-block-start: .5rem; }
+.catalog-import-history li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+.smart-import .product-list small { display: block; }
+@media (max-width: 700px) { .theme-editor-grid { grid-template-columns: minmax(0, 1fr); } .theme-preview { position: static; } }

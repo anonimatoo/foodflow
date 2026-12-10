@@ -8,7 +8,7 @@ import { foodflowProjectId, inspectNeon, neonManagement } from "./neon-managemen
 const connectOnly = process.argv.includes("--connect-only");
 const verifyOnly = connectOnly || process.argv.includes("--check");
 const requiredTables = ["tenants", "users", "memberships", "products", "orders", "order_items", "order_payments",
-  "payment_integrations", "payment_oauth_states", "sessions", "login_limits", "order_sequences", "menu_categories",
+  "payment_integrations", "payment_oauth_states", "sessions", "login_limits", "order_sequences", "menu_categories", "catalog_import_batches",
   "tenant_settings", "menu_assets", "message_budgets", "message_reservations",
   "billing_accounts", "billing_plans", "checkout_coupons", "coupon_redemptions", "financial_audit", "meta_conversations", "pricing_recommendations", "platform_operating_costs", "print_devices", "print_jobs", "ingredients", "ingredient_movements", "recipes", "recipe_ingredients", "order_ingredient_usage"];
 

@@ -514,3 +514,26 @@ it("registra uploads simulados, rejeita foto de outro restaurante e protege foto
     vi.unstubAllEnvs();
   }
 });
+
+it("registra importação idempotente e retira apenas rascunhos intactos do próprio restaurante", async () => {
+  const { commitSmartCatalog, readSmartCatalog, withdrawSmartBatch } = await import("../src/lib/smart-import");
+  const owner = await createRestaurant({ ...restaurant, slug: "importador", email: "importador@example.test" });
+  const outsider = await createRestaurant({ ...restaurant, slug: "importador-vizinho", email: "importador-vizinho@example.test" });
+  const tenant = (await restaurantAccess(owner, "importador"))!.tenant.id;
+  const neighbor = (await restaurantAccess(outsider, "importador-vizinho"))!.tenant.id;
+  const result = readSmartCatalog(JSON.stringify([
+    { nome: "Salmão", preco: "R$ 1.234,56", categoria: "Pratos" },
+    { nome: "Bebida", preco: 12.5 },
+  ]), "json");
+  if (!("values" in result)) throw new Error(result.error);
+  const batch = await commitSmartCatalog(tenant, owner, "json", result.values, false);
+  expect(batch).toMatchObject({ count: 2 });
+  if (!("batchId" in batch) || !batch.batchId) throw new Error("Lote ausente.");
+  expect(await commitSmartCatalog(tenant, owner, "xlsx", result.values, false)).toEqual({ duplicateBatch: true });
+  expect(await withdrawSmartBatch(neighbor, batch.batchId)).toBeUndefined();
+  const [beverage] = await listProducts(tenant);
+  expect(beverage.name).toBe("Salmão");
+  await db().update(products).set({ description: "Editado depois" }).where(eq(products.id, beverage.id));
+  expect(await withdrawSmartBatch(tenant, batch.batchId)).toEqual({ withdrawn: 1, kept: 1 });
+  expect(await listProducts(tenant)).toMatchObject([{ name: "Salmão", priceCents: 123456, description: "Editado depois" }]);
+});

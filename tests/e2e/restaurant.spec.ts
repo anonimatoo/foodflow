@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate";
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -192,6 +193,7 @@ function textMenuPdf() {
 test("extrai texto de PDF no navegador, revisa preços e importa apenas rascunho", async ({ page }) => {
   await register(page, "bistro-pdf", "Bistrô PDF");
   await page.getByRole("link", { name: "Produtos e categorias" }).click();
+  await page.getByLabel("Formato").selectOption("pdf");
   await page.getByText("Extrair cardápio de PDF", { exact: true }).click();
   await page.getByLabel("PDF com texto selecionável").setInputFiles({
     name: "menu.pdf", mimeType: "application/pdf", buffer: textMenuPdf(),
@@ -445,5 +447,54 @@ test("PWA disponibiliza aviso offline sem criar cache", async ({ page, context }
     expect(await page.evaluate(() => caches.keys())).toEqual([]);
   } finally {
     await context.setOffline(false);
+  }
+});
+
+
+test("Smart Import lê XLSX no navegador, revisa o lote e desfaz rascunhos", async ({ page }) => {
+  const workbook = zipSync(Object.fromEntries(Object.entries({
+    "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml": '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Menu" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    "xl/worksheets/sheet1.xml": '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>nome</t></is></c><c r="B1" t="inlineStr"><is><t>preco</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Risoto de abóbora</t></is></c><c r="B2"><v>38.5</v></c></row></sheetData></worksheet>',
+  }).map(([name, xml]) => [name, strToU8(xml)])));
+  await register(page, "bistro-planilha", "Bistrô Planilha");
+  await page.getByRole("link", { name: "Produtos e categorias" }).click();
+  await page.getByLabel("Formato").selectOption("xlsx");
+  await page.getByLabel("Arquivo XLSX").setInputFiles({
+    name: "menu.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(workbook),
+  });
+  await page.getByRole("button", { name: "Validar arquivo" }).click();
+  await expect(page.getByText("Risoto de abóbora", { exact: false })).toBeVisible();
+  if (process.env.FOODFLOW_SCREENSHOT_DIR) {
+    await page.locator(".smart-import").screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/smart-import.png` });
+  }
+  await page.getByRole("button", { name: "Importar rascunhos" }).click();
+  await expect(page.getByText("Risoto de abóbora · Não publicado")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Desfazer importação" }).click();
+  await expect(page.getByText("Risoto de abóbora · Não publicado")).toHaveCount(0);
+});
+
+test("persiste tema por restaurante e exibe seletor de fotos no formulário mobile", async ({ page }) => {
+  await register(page, "bistro-tema", "Bistrô Tema");
+  await page.getByRole("link", { name: "Configurações", exact: true }).click();
+  await page.getByLabel("Tema inicial").selectOption({ label: "Gourmet Luxo" });
+  await page.getByLabel("Exibição", { exact: true }).selectOption("list");
+  if (process.env.FOODFLOW_SCREENSHOT_DIR) {
+    await page.locator(".theme-editor-grid").screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/editor-tema.png` });
+  }
+  await page.getByRole("button", { name: "Salvar tema" }).click();
+  await expect(page.getByText("Tema salvo e aplicado ao cardápio.")).toBeVisible();
+  await page.goto("/cardapio/bistro-tema");
+  await expect(page.locator(".themed-menu")).toHaveAttribute("data-layout", "list");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/painel/bistro-tema?secao=catalogo");
+  await page.getByText("Adicionar fotografias", { exact: true }).click();
+  await expect(page.getByLabel("Escolher imagens")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Usar câmera" })).toBeVisible();
+  if (process.env.FOODFLOW_SCREENSHOT_DIR) {
+    await page.getByRole("group", { name: "Fotos do produto" }).screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/seletor-mobile.png` });
   }
 });

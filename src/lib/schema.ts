@@ -1,3 +1,4 @@
+import type { MenuTheme } from "./menu-theme";
 import type { OptionGroup, OptionSelection } from "./product-options";
 import { sql } from "drizzle-orm";
 import { boolean, bigint, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
@@ -61,6 +62,7 @@ export const products = pgTable("products", {
   priceCents: integer().notNull(),
   imageUrl: text(),
   photoUrls: jsonb().$type<string[]>().notNull().default([]),
+  importWithdrawn: boolean().notNull().default(false),
   categoryId: uuid(),
   ingredients: text().notNull().default(""),
   isActive: boolean().notNull().default(true),
@@ -76,6 +78,7 @@ export const products = pgTable("products", {
   index("product_tenant_idx").on(table.tenantId),
   index("product_menu_listing_idx").on(table.tenantId, table.isActive, table.sortOrder),
   foreignKey({ columns: [table.tenantId, table.categoryId], foreignColumns: [menuCategories.tenantId, menuCategories.id] }),
+  check("withdrawn_product_inactive", sql`not ${table.importWithdrawn} or not ${table.isActive}`),
   check("product_photo_limit", sql`jsonb_typeof(${table.photoUrls}) = 'array' and jsonb_array_length(${table.photoUrls}) <= 6`),
   check("product_stock_nonnegative", sql`${table.stock} >= 0`),
   check("product_promo_valid", sql`(
@@ -154,6 +157,7 @@ export const orderItems = pgTable("order_items", {
 export const tenantSettings = pgTable("tenant_settings", {
   tenantId: uuid().primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
   logoUrl: text(),
+  menuTheme: jsonb().$type<MenuTheme>(),
   bannerUrl: text(),
   brandColor: text().notNull().default("#047857"),
   businessAddress: text(),
@@ -224,6 +228,20 @@ export const menuAssets = pgTable("menu_assets", {
   thumbnailUrl: text().notNull(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("menu_asset_tenant_idx").on(table.tenantId, table.createdAt)]);
+
+export const catalogImportBatches = pgTable("catalog_import_batches", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  actorId: uuid().notNull().references(() => users.id),
+  digest: text().notNull(),
+  source: text().$type<"csv" | "json" | "xlsx" | "pdf">().notNull(),
+  snapshots: jsonb().$type<{ id: string; row: Record<string, unknown> }[]>().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  withdrawnAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  unique("catalog_import_content").on(table.tenantId, table.digest),
+  index("catalog_import_history").on(table.tenantId, table.createdAt),
+]);
 
 export const messageBudgets = pgTable("message_budgets", {
   tenantId: uuid().primaryKey().references(() => tenants.id, { onDelete: "cascade" }),

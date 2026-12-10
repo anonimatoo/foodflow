@@ -57,8 +57,8 @@ function ImageField({ name, label, current, gallery }: {
   </fieldset>;
 }
 
-function ProductPhotos({ slug, product, gallery: existingGallery, uploadUnavailable }: {
-  slug: string; product?: Product; gallery: GalleryImage[]; uploadUnavailable?: string;
+function ProductPhotos({ slug, product, gallery: existingGallery, uploadUnavailable, onUploadBusy }: {
+  slug: string; product?: Product; gallery: GalleryImage[]; uploadUnavailable?: string; onUploadBusy: (busy: boolean) => void;
 }) {
   const [uploaded, setUploaded] = useState<GalleryImage[]>([]);
   const gallery = [...existingGallery, ...uploaded.filter((asset) => !existingGallery.some((existing) => existing.id === asset.id))];
@@ -80,7 +80,7 @@ function ProductPhotos({ slug, product, gallery: existingGallery, uploadUnavaila
     <legend>Fotos do produto</legend>
     <details>
       <summary className="button secondary">Adicionar fotografias</summary>
-      <PhotoUpload slug={slug} unavailable={uploadUnavailable} limit={6 - ordered.length} onUploaded={(photo) => {
+      <PhotoUpload slug={slug} unavailable={uploadUnavailable} limit={6 - ordered.length} onBusy={onUploadBusy} onUploaded={(photo) => {
         setUploaded((current) => [...current, photo]);
         setOrdered((current) => [...current, photo.id].slice(0, 6));
       }} />
@@ -122,8 +122,14 @@ function ProductPhotos({ slug, product, gallery: existingGallery, uploadUnavaila
 }
 
 export function ProductForm({ slug, categories, product, gallery = [], uploadUnavailable }: { slug: string; categories: Category[]; product?: Product; gallery?: GalleryImage[]; uploadUnavailable?: string }) {
-  const [state, action, pending] = useActionState(updateCatalogProduct.bind(null, slug, product?.id ?? null), {});
-  return <form action={action} className="form">
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [photoReset, setPhotoReset] = useState(0);
+  const [state, action, pending] = useActionState(async (previous: Parameters<typeof updateCatalogProduct>[2], form: FormData) => {
+    const result = await updateCatalogProduct(slug, product?.id ?? null, previous, form);
+    if (result.message && !product) setPhotoReset((version) => version + 1);
+    return result;
+  }, {});
+  return <form action={action} className="form" onSubmit={(event) => { if (uploadBusy) event.preventDefault(); }}>
     <fieldset className="promotion-fields"><legend>Informações principais</legend>
     <label>Nome<input name="name" required minLength={2} maxLength={100} defaultValue={product?.name} /></label>
     <label>Descrição<textarea name="description" maxLength={500} rows={3} defaultValue={product?.description} /></label>
@@ -151,7 +157,7 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
     <label className="check-label"><input name="isActive" type="checkbox" defaultChecked={product?.isActive ?? true} /> Publicar produto</label>
     <label className="check-label"><input name="featured" type="checkbox" defaultChecked={product?.featured} /> Destacar no cardápio</label>
     </fieldset>
-    <ProductPhotos slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} />
+    <ProductPhotos key={photoReset} slug={slug} product={product} gallery={gallery} uploadUnavailable={uploadUnavailable} onUploadBusy={setUploadBusy} />
     <fieldset className="promotion-fields"><legend>Promoção agendada</legend>
       <label>Preço promocional<input name="promotionalPrice" inputMode="decimal" defaultValue={priceValue(product?.promotionalPriceCents)} /></label>
       <label>Início (horário de São Paulo)<input type="datetime-local" step="1" name="promoStartsAt" defaultValue={promotionPickerValue(product?.promoStartsAt)} /></label>
@@ -159,8 +165,8 @@ export function ProductForm({ slug, categories, product, gallery = [], uploadUna
     </fieldset>
     {state.error && <p className="error" role="alert">{state.error}</p>}
     {state.message && <p role="status">{state.message}</p>}
-    <button className="button" disabled={pending}>{pending ? "Salvando…" : product ? "Salvar produto" : "Cadastrar produto"}</button>
-    {!product?.isActive && <button className="button secondary" name="preview" value="draft" disabled={pending}>Salvar rascunho e abrir prévia</button>}
+    <button className="button" disabled={pending || uploadBusy}>{pending ? "Salvando…" : product ? "Salvar produto" : "Cadastrar produto"}</button>
+    {!product?.isActive && <button className="button secondary" name="preview" value="draft" disabled={pending || uploadBusy}>Salvar rascunho e abrir prévia</button>}
   </form>;
 }
 

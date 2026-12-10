@@ -3,7 +3,7 @@ import { db } from "./db";
 import { products, tenants, tenantSettings } from "./schema";
 
 export function listProducts(tenantId: string, publicOnly = false) {
-  return db().select().from(products).where(and(eq(products.tenantId, tenantId), publicOnly ? eq(products.isActive, true) : undefined))
+  return db().select().from(products).where(and(eq(products.tenantId, tenantId), eq(products.importWithdrawn, false), publicOnly ? eq(products.isActive, true) : undefined))
     .orderBy(desc(products.featured), asc(products.sortOrder), asc(products.name), asc(products.id));
 }
 
