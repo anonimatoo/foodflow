@@ -467,7 +467,7 @@ test("Smart Import lê XLSX no navegador, revisa o lote e desfaz rascunhos", asy
   await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByLabel("Formato").selectOption("xlsx");
   await page.getByLabel("Arquivo XLSX").setInputFiles({ name: "invalido.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("invalido") });
-  await expect(page.getByRole("alert")).toContainText("planilha está inválida");
+  await expect(page.locator(".smart-import").getByRole("alert")).toContainText("planilha está inválida");
   await page.getByLabel("Arquivo XLSX").setInputFiles({
     name: "menu.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(workbook),
   });
