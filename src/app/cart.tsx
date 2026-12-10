@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { Minus, Plus, ShoppingBag } from "lucide-react";
+import { Heart, Minus, Plus, ShoppingBag } from "lucide-react";
 import { resolveOptions, type OptionGroup } from "@/lib/product-options";
 import { menuRecommendations, menuSearch, type PurchasedPair } from "@/lib/menu-discovery";
 import { formatPrice } from "@/lib/money";
 import { cartInput } from "@/lib/validation";
+import { setConsumerFavorite } from "./cardapio/[slug]/conta/actions";
 
 const empty = "[]";
 const changed = "foodflow-cart";
@@ -78,20 +79,24 @@ type Product = {
 };
 type Category = { id: string; name: string; parentId: string | null };
 
-export function MenuCart({ slug, products, categories = [], bestSellers = [], purchasedPairs = [], preview = false, showHighlights = true }: {
+export function MenuCart({ slug, products, categories = [], bestSellers = [], purchasedPairs = [], favorites, preview = false, showHighlights = true }: {
   slug: string; products: Product[]; categories?: Category[]; bestSellers?: string[];
-  purchasedPairs?: PurchasedPair[]; preview?: boolean; showHighlights?: boolean;
+  purchasedPairs?: PurchasedPair[]; favorites?: string[]; preview?: boolean; showHighlights?: boolean;
 }) {
   const { items, change } = useCart(slug);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [onlyOffers, setOnlyOffers] = useState(false);
+  const favoriteIds = new Set(favorites);
   const matches = menuSearch(search);
   const categoryById = new Map(categories.map((entry) => [entry.id, entry]));
+  const offers = products.some((product) => product.listPriceCents > product.priceCents && product.stock !== 0);
   const visible = products.filter((item) => {
     const group = item.categoryId ? categoryById.get(item.categoryId) : undefined;
     const parent = group?.parentId ? categoryById.get(group.parentId) : undefined;
-    return (!category || group?.id === category || parent?.id === category) &&
+    return (!onlyOffers || (item.priceCents < item.listPriceCents && item.stock !== 0)) && (!onlyFavorites || favoriteIds.has(item.id)) && (!category || group?.id === category || parent?.id === category) &&
       matches([item.name, item.description, item.ingredients, group?.name ?? "", parent?.name ?? "",
         ...item.comboItems, ...item.optionGroups.flatMap((option) => [option.name, ...option.choices.map((choice) => choice.label)])]);
   });
@@ -107,7 +112,7 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pu
     }
     estimate += (product.priceCents + options.reduce((sum, option) => sum + option.surchargeCents, 0)) * item.quantity;
   }
-  const recommendations = !preview && !search.trim() && !category
+  const recommendations = !preview && !search.trim() && !category && !onlyFavorites && !onlyOffers
     ? menuRecommendations(products, items.map((item) => item.productId), purchasedPairs) : [];
   return <>
     <div className="catalog-filters">
@@ -122,6 +127,12 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pu
       {categories.filter((item) => !item.parentId).map((item) => <button type="button" key={item.id}
         aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.name}</button>)}
     </nav>}
+    {!preview && (offers || favorites) && <div className="actions menu-discovery-controls">
+      {offers && <button type="button" className="button secondary" aria-pressed={onlyOffers}
+        onClick={() => setOnlyOffers(!onlyOffers)}>Ofertas do cardápio</button>}
+      {favorites && <button type="button" className="button secondary" aria-pressed={onlyFavorites}
+        onClick={() => setOnlyFavorites(!onlyFavorites)}><Heart size={16} aria-hidden /> Só favoritos</button>}
+    </div>}
     {recommendations.length > 0 && <aside className="panel menu-recommendations" aria-labelledby="suggestions">
       <h2 id="suggestions">Combine com seu pedido</h2>
       <p>Itens que costumam ser pedidos juntos neste restaurante.</p>
@@ -130,7 +141,7 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pu
       </li>)}</ul>
     </aside>}
     {visible.length === 0 && <div className="panel empty"><p role="status">Nenhum produto encontrado.</p>
-      <button type="button" className="button secondary" onClick={() => { setSearch(""); setCategory(""); }}>Limpar filtros</button></div>}
+      <button type="button" className="button secondary" onClick={() => { setSearch(""); setCategory(""); setOnlyFavorites(false); setOnlyOffers(false); }}>Limpar filtros</button></div>}
     <ul className="menu-grid">{visible.map((product) => {
       const existing = items.find((item) => item.productId === product.id);
       const quantity = existing?.quantity ?? 0;
@@ -140,7 +151,13 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pu
         <div>
           {showHighlights && product.featured && <p className="menu-tag">Em destaque</p>}
           {showHighlights && bestSellers.includes(product.id) && <p className="menu-tag">Entre os mais pedidos</p>}
-          <h2>{product.name}</h2><p>{product.description}</p>
+          <div className="menu-product-title"><h2>{product.name}</h2>
+            {!preview && favorites && <form action={setConsumerFavorite.bind(null, slug, product.id, !favoriteIds.has(product.id))}>
+              <button className="button secondary" aria-label={`Favorito: ${product.name}`} aria-pressed={favoriteIds.has(product.id)}>
+                <Heart size={18} aria-hidden fill={favoriteIds.has(product.id) ? "currentColor" : "none"} />
+              </button>
+            </form>}</div>
+          {product.description && <p>{product.description}</p>}
           {product.ingredients && <p><small>Ingredientes: {product.ingredients}</small></p>}
           {product.comboItems.length > 0 && <p><small>Inclui: {product.comboItems.join(", ")}</small></p>}
           <div className="heading">

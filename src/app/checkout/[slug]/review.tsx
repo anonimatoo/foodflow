@@ -21,6 +21,8 @@ type Props = {
   requestId: string;
   recovery?: boolean;
   origin?: string;
+  consumer?: { id: string; email: string; name: string; phone: string | null };
+  addresses: { id: string; label: string; text: string }[];
 };
 
 export function Review(props: Props) {
@@ -28,6 +30,8 @@ export function Review(props: Props) {
   const itemKey = JSON.stringify(items);
   const [modality, setModality] = useState<Modality>("pickup");
   return <>
+    <p><Link href={`/cardapio/${props.slug}/conta`}>{props.consumer ? "Minha conta de cliente" : "Entrar ou criar conta"}</Link>
+      {props.consumer ? " · Seus pedidos ficarão no histórico." : " · Você também pode continuar como visitante."}</p>
     {items.length > 0 && <div className="form">{items.map((item, index) => <div key={item.productId}>
       <div className="actions">
         <span>Item {index + 1} · {item.quantity} {item.quantity === 1 ? "unidade" : "unidades"}</span>
@@ -95,7 +99,7 @@ function Quote(props: Props & {
       {quote.subtotal < minimum && <p>Pedido mínimo de {formatPrice(minimum)}.</p>}
       {enabled && quote.subtotal >= minimum && <GuestForm
         slug={slug} items={items} requestId={requestId} subtotal={quote.subtotal} total={quote.subtotal + fee - couponDiscount} coupon={applied?.code ?? ""}
-        modality={modality} pix={pix} card={card}
+        modality={modality} pix={pix} card={card} consumer={props.consumer} addresses={props.addresses}
       />}
     </div>}
     {!enabled && <p>Pedidos e pagamentos online ainda estão indisponíveis neste checkout.</p>}
@@ -103,19 +107,27 @@ function Quote(props: Props & {
   </>;
 }
 
-function GuestForm({ slug, items, requestId, subtotal, total, coupon, modality, pix, card }: {
+function GuestForm({ slug, items, requestId, subtotal, total, coupon, modality, pix, card, consumer, addresses }: {
   slug: string; items: unknown; requestId: string; subtotal: number; total: number; coupon: string;
-  modality: Modality; pix: boolean; card: boolean;
+  modality: Modality; pix: boolean; card: boolean; consumer: Props["consumer"]; addresses: Props["addresses"];
 }) {
-  const [state, action, pending] = useActionState(submitCheckout.bind(null, slug, items, requestId, subtotal, total), {});
+  const [state, action, pending] = useActionState(submitCheckout.bind(null, slug, items, requestId, subtotal, total, consumer?.id ?? null), {});
+  const [address, setAddress] = useState("");
   return <form className="form" action={action}>
     <h2>Dados para o pedido de teste</h2>
     <input type="hidden" name="coupon" value={coupon} />
-    <label>Nome<input name="customerName" autoComplete="name" required maxLength={120} /></label>
-    <label>E-mail<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-    <label>Telefone<input name="phone" type="tel" autoComplete="tel" required maxLength={24} /></label>
+    <label>Nome<input name="customerName" defaultValue={consumer?.name} autoComplete="name" required maxLength={120} /></label>
+    <label>E-mail<input name="email" type="email" autoComplete="email" defaultValue={consumer?.email} readOnly={Boolean(consumer)} required maxLength={254} /></label>
+    <label>Telefone<input name="phone" type="tel" autoComplete="tel" defaultValue={consumer?.phone ?? undefined} required maxLength={24} /></label>
     <input type="hidden" name="modality" value={modality} />
-    {modality === "delivery" && <label>Endereço completo<textarea name="address" autoComplete="street-address" minLength={12} maxLength={250} required /></label>}
+    {modality === "delivery" && <>
+      {addresses.length > 0 && <label>Usar endereço salvo<select defaultValue="" onChange={(event) =>
+        setAddress(addresses.find((entry) => entry.id === event.target.value)?.text ?? "")}>
+        <option value="">Digitar endereço</option>{addresses.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+      </select></label>}
+      <label>Endereço completo<textarea name="address" autoComplete="street-address" minLength={12} maxLength={250}
+        value={address} onChange={(event) => setAddress(event.target.value)} required /></label>
+    </>}
     {modality === "pickup" && <input type="hidden" name="address" value="" />}
     <label>Forma de pagamento<select name="paymentMethod">
       {pix && <option value="pix">Pix de teste</option>}

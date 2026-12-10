@@ -34,10 +34,10 @@ export async function createTeamAccount(email: string, password: string) {
   return user?.id;
 }
 
-export async function authenticate(email: string, password: string) {
+export async function allowAuthAttempt(key: string) {
   const deadline = sql`now() + interval '15 minutes'`;
   const [limit] = await db().insert(loginLimits)
-    .values({ key: email, attempts: 1, resetAt: deadline })
+    .values({ key, attempts: 1, resetAt: deadline })
     .onConflictDoUpdate({
       target: loginLimits.key,
       set: {
@@ -46,7 +46,11 @@ export async function authenticate(email: string, password: string) {
       },
     }).returning({ attempts: loginLimits.attempts });
 
-  if (limit.attempts > 10) return;
+  return limit.attempts <= 10;
+}
+
+export async function authenticate(email: string, password: string) {
+  if (!await allowAuthAttempt(email)) return;
   const [user] = await db().select().from(users).where(eq(users.email, email));
   if (await verifyPassword(password, user?.passwordHash)) return user?.id;
 }

@@ -159,7 +159,7 @@ try {
   const outcome = await withReleaseDatabase(connection.urls, async (db) => {
     stage = "histórico de migrações";
     const pending = await db.pending();
-    ensure(pending !== undefined, "Histórico incompatível com a sequência aprovada de 24 a 26 migrações.");
+    ensure(pending !== undefined, "Histórico incompatível com a sequência aprovada de 24 a 27 migrações.");
     console.log(`Histórico íntegro · ${pending} migrações pendentes.`);
 
     stage = "pré-verificação do Worker";
@@ -190,7 +190,7 @@ try {
         verifyUnchanged(active, activeVersion(), selected);
         await db.migrate();
       }
-      ensure(await db.pending() === 0, "O banco não ficou com as 26 migrações verificadas.");
+      ensure(await db.pending() === 0, "O banco não ficou com as 27 migrações verificadas.");
     }
 
     stage = "permissões efetivas do runtime";
@@ -223,7 +223,7 @@ try {
     await verifyPublishedAssets();
     verifyUnchanged(published, activeVersion(), selected);
     console.log(`Publicação validada · ${published.version.id} · ${selected}`);
-    console.log("26 migrações verificadas · papel restrito · oito segredos presentes · quatro flags desligadas · arquivos OCR disponíveis.");
+    console.log("27 migrações verificadas · papel restrito · oito segredos presentes · quatro flags desligadas · arquivos OCR disponíveis.");
   });
   ensure(!("busy" in outcome), "Outra publicação detém a trava de homologação.");
 } catch (error) {

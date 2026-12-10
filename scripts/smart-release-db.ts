@@ -53,7 +53,7 @@ export async function releaseConnections(env: NodeJS.ProcessEnv) {
 
 export function smartReleasePending(expected: Awaited<ReturnType<typeof localMigrationHistory>>,
   applied: { created_at: string | number | null; hash: string }[]) {
-  if (expected.length !== baseline + 2 || applied.length < baseline || !matchesMigrationPrefix(expected, applied)) {
+  if (expected.length !== baseline + 3 || applied.length < baseline || !matchesMigrationPrefix(expected, applied)) {
     return undefined;
   }
   return expected.length - applied.length;

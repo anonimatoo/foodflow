@@ -4,7 +4,7 @@ Use `scripts/publish-smart-import.sh` com o SHA completo informado no PR. A auto
 
 A identificação do Neon exige o projeto, a branch `homologacao`, o endpoint direto e o banco registrados. As conexões existentes são reaproveitadas quando compatíveis. Se a administrativa estiver ausente, o script consulta a API Neon. A conexão pooled usa o papel restrito e a senha já configurada, quando disponível. Se a senha e a URL restrita estiverem ausentes, a recuperação depende de a API fornecer a URI do papel SQL. O script interrompe a execução se a API recusar essa consulta. As duas conexões exigem verificação TLS e SCRAM-SHA-256-PLUS. O papel administrativo fica restrito à leitura do histórico e à migração.
 
-A migração exige correspondência por hash com o histórico e aceita os estados de 24 a 26 migrações. A trava de publicação PostgreSQL impede duas execuções simultâneas deste procedimento. A automação compila OpenNext uma vez, executa o dry-run, aplica apenas as migrações pendentes e verifica a matriz de privilégios pelo papel restrito. Confere a configuração do Hyperdrive existente e exige cache desativado. O Wrangler empacota os resultados do mesmo build ao validar e enviar a versão.
+A migração exige correspondência por hash com o histórico e aceita os estados de 24 a 27 migrações. A trava de publicação PostgreSQL impede duas execuções simultâneas deste procedimento. A automação compila OpenNext uma vez, executa o dry-run, aplica apenas as migrações pendentes e verifica a matriz de privilégios pelo papel restrito. Confere a configuração do Hyperdrive existente e exige cache desativado. O Wrangler empacota os resultados do mesmo build ao validar e enviar a versão.
 
 ## Procedência e validação
 

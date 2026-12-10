@@ -1,3 +1,6 @@
+import { accountAddresses } from "@/lib/consumer-data";
+import { currentConsumer } from "@/lib/consumer-accounts";
+import { shortAddress } from "@/lib/consumer-validation";
 import { publishedAppOrigin } from "@/lib/app-origin";
 import { cartRecoveryKey } from "@/lib/cart-recovery";
 import { randomUUID } from "node:crypto";
@@ -15,10 +18,11 @@ export default async function Checkout({ params }: { params: Promise<{ slug: str
   if (!restaurant) notFound();
   const pixEnabled = sandboxPixConfigured();
   const cardEnabled = sandboxCardConfigured();
-  const [settings, seller] = await Promise.all([
-    restaurantSettings(restaurant.id), pixEnabled || cardEnabled ? sellerConnection(restaurant.id) : undefined,
+  const [settings, seller, consumer] = await Promise.all([
+    restaurantSettings(restaurant.id), pixEnabled || cardEnabled ? sellerConnection(restaurant.id) : undefined, currentConsumer(restaurant.id),
   ]);
-  return <section className="panel auth">
+  const saved = consumer ? await accountAddresses(restaurant.id, consumer.id) : [];
+  return <section className="panel auth consumer-checkout">
     <RestaurantBrand name={restaurant.tradeName} settings={settings} />
     {settings?.bannerUrl && (
       // eslint-disable-next-line @next/next/no-img-element
@@ -28,7 +32,9 @@ export default async function Checkout({ params }: { params: Promise<{ slug: str
     <Review slug={restaurant.slug} recovery={Boolean(cartRecoveryKey())} origin={publishedAppOrigin()} pix={Boolean(seller && settings?.preparationMinutes && pixEnabled)}
       card={Boolean(seller?.publicKey && settings?.preparationMinutes && cardEnabled)}
       deliveryFee={settings?.deliveryFeeCents ?? null} minimum={settings?.minimumCents ?? 0}
-      preparationMinutes={settings?.preparationMinutes ?? null} requestId={randomUUID()}
+      preparationMinutes={settings?.preparationMinutes ?? null} requestId={randomUUID()} consumer={consumer && {
+        id: consumer.id, email: consumer.email, name: consumer.name, phone: consumer.phone,
+      }} addresses={saved.map((address) => ({ id: address.id, label: address.label, text: shortAddress(address) }))}
     />
     {settings?.businessAddress && <p>Endereço do restaurante: {settings.businessAddress}</p>}
     {settings?.cancellationPolicy && <p>Política de cancelamento: {settings.cancellationPolicy}</p>}

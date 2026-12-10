@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { canTrackConsumerOrder } from "@/lib/consumer-data";
 import { formatPrice } from "@/lib/money";
 import { loadPaymentOrder, sandboxCardConfigured, sellerConnection } from "@/lib/mercado-pago/payments";
 import { retryPix } from "../../checkout/actions";
@@ -26,7 +27,7 @@ export default async function TrackOrder({ params, searchParams }: {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const record = await loadPaymentOrder(id);
-  if (!record) notFound();
+  if (!record || !await canTrackConsumerOrder(record.order.tenantId, id, record.order.consumerPrivate)) notFound();
   const { order, charge } = record;
   const pending = ["awaiting_payment", "processing"].includes(order.financialStatus);
   const expired = pending && new Date() >= order.expiresAt;

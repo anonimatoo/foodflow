@@ -12,8 +12,8 @@ import { testPostgres } from "./postgres";
 it("recusa migrações divergentes ou anteriores à revisão habilitada", async () => {
   const expected = await localMigrationHistory();
   const ledger = expected.map(({ eventTime, hash }) => ({ created_at: eventTime, hash }));
-  expect(smartReleasePending(expected, ledger.slice(0, 24))).toBe(2);
-  expect(smartReleasePending(expected, ledger.slice(0, 25))).toBe(1);
+  expect(smartReleasePending(expected, ledger.slice(0, 24))).toBe(3);
+  expect(smartReleasePending(expected, ledger.slice(0, 25))).toBe(2);
   expect(smartReleasePending(expected, ledger)).toBe(0);
   expect(smartReleasePending(expected, ledger.slice(0, 23))).toBeUndefined();
   expect(smartReleasePending(expected, [{ ...ledger[0], hash: "divergente" }, ...ledger.slice(1)])).toBeUndefined();
@@ -37,7 +37,7 @@ it("migra a base anterior, preserva o produto e verifica privilégios sem exclus
       try {
         await owner.connect();
         await owner.query(`create role foodflow_homolog_runtime login password '${password}'`);
-        await owner.query((await runtimeGrants()).replace("ON DATABASE neondb", "ON DATABASE postgres").replaceAll("public.catalog_import_batches, ", ""));
+        await owner.query((await runtimeGrants()).replace("ON DATABASE neondb", "ON DATABASE postgres").replaceAll("public.catalog_import_batches, ", "").replace(/^GRANT [^;]*public\.consumer[^;]*;$/gm, ""));
         const before = await owner.query(`with tenant as (
           insert into tenants (slug, trade_name, legal_name, cnpj) values
             ('restaurante-legado', 'Restaurante Legado', 'Restaurante Legado', '11222333000181') returning id
@@ -46,7 +46,7 @@ it("migra a base anterior, preserva o produto e verifica privilégios sem exclus
           returning id, name, description, price_cents, is_active`);
         const urls = { direct: pg.url, pooled: pooled.href };
         expect(await withReleaseDatabase(urls, async (db) => {
-          expect(await db.pending()).toBe(2);
+          expect(await db.pending()).toBe(3);
           await db.migrate();
           expect(await db.pending()).toBe(0);
           return db.missing();
