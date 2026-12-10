@@ -689,3 +689,65 @@ test("valida e captura as 12 interfaces Ultimate em desktop e mobile", async ({ 
   await page.goto(base + "/imagens");
   await capture(page, "midia-ultimate");
 });
+
+test("busca categorias, recomenda compras do próprio cardápio e recalcula o carrinho", async ({ page }) => {
+  const slug = "cantina-descoberta";
+  await register(page, slug, "Cantina Descoberta");
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    const tenant = (await client.query("select id from tenants where slug = $1", [slug])).rows[0].id;
+    const category = (await client.query(
+      "insert into menu_categories (tenant_id, name) values ($1, 'Lanches artesanais') returning id", [tenant],
+    )).rows[0].id;
+    const [burger, fries, soldOut] = (await client.query(`
+      insert into products (tenant_id, name, description, price_cents, category_id, option_groups, stock)
+      values ($1, 'Hambúrguer da casa', '', 2000, $2, $3::jsonb, null),
+        ($1, 'Batatas rústicas', '', 800, null, '[]', null), ($1, 'Sobremesa esgotada', '', 500, null, '[]', 0)
+      returning id, name, price_cents`, [tenant, category,
+        JSON.stringify([{ name: "Adicionais", kind: "addon", choices: [{ label: "Molho extra", surchargeCents: 300 }] }]),
+      ])).rows;
+    await client.query("insert into tenant_settings (tenant_id, preparation_minutes, delivery_fee_cents) values ($1, 20, 700)", [tenant]);
+    for (const [number, status] of [[1, "approved"], [2, "approved"], [3, "refused"]] as const) {
+      const id = randomUUID();
+      await client.query(`insert into orders (id, tenant_id, number, idempotency_key, request_hash,
+        subtotal_cents, total_cents, financial_status, operational_status, expires_at)
+        values ($1, $2, $3, $4, 'fixture-descoberta', 3300, 3300, $5, 'confirmed', now() + interval '1 hour')`,
+        [id, tenant, number, randomUUID(), status]);
+      await client.query("insert into order_payments (tenant_id, order_id, seller_id, confirmed_at) values ($1, $2, 'fixture', now())", [tenant, id]);
+      for (const item of [burger, fries, soldOut]) {
+        await client.query(`insert into order_items (tenant_id, order_id, product_id, product_name, unit_price_cents, quantity)
+          values ($1, $2, $3, $4, $5, 1)`, [tenant, id, item.id, item.name, item.price_cents]);
+      }
+    }
+  } finally {
+    await client.end();
+  }
+
+  await page.goto(`/painel/${slug}?secao=guia`);
+  await expect(page.getByRole("progressbar", { name: "Progresso da configuração do cardápio" })).toHaveAttribute("value", "4");
+  await expect(page.getByText("Nenhuma autorização de teste.")).toBeVisible();
+  await expect(page.getByText("Aguardando o primeiro contato de um agente ativo.")).toBeVisible();
+
+  await page.goto(`/cardapio/${slug}`);
+  const search = page.getByRole("searchbox", { name: "Buscar no cardápio" });
+  await search.fill("artesanais hamburguer");
+  await expect(page.getByRole("heading", { name: "Hambúrguer da casa" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Batatas rústicas" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Adicionar Hambúrguer da casa", exact: true }).click();
+  await expect(page.locator(".cart-bar-summary")).toContainText("R$ 20,00");
+  await page.getByRole("checkbox", { name: /Molho extra/ }).check();
+  await page.getByRole("button", { name: "Atualizar opções de Hambúrguer da casa" }).click();
+  await expect(page.getByRole("link", { name: "Ver carrinho · 1 item" })).toBeVisible();
+  await expect(page.locator(".cart-bar-summary")).toContainText("R$ 23,00");
+  await search.clear();
+  const suggestions = page.getByRole("complementary", { name: "Combine com seu pedido" });
+  await expect(suggestions.getByRole("link", { name: "Batatas rústicas" })).toBeVisible();
+  await expect(suggestions.getByText("Sobremesa esgotada")).toHaveCount(0);
+  await page.getByRole("link", { name: "Ver carrinho · 1 item" }).click();
+  await page.getByRole("button", { name: "Conferir itens e preços" }).click();
+  await expect(page.getByLabel("Total do pedido")).toHaveText(/23,00/);
+  await page.getByLabel("Receber pedido").selectOption("delivery");
+  await expect(page.getByLabel("Total do pedido")).toHaveText(/30,00/);
+  await expect(page.getByText("Pedidos e pagamentos online ainda estão indisponíveis neste checkout.")).toBeVisible();
+});

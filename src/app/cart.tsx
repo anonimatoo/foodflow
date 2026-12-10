@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { Minus, Plus, ShoppingBag } from "lucide-react";
 import { resolveOptions, type OptionGroup } from "@/lib/product-options";
+import { menuRecommendations, menuSearch, type PurchasedPair } from "@/lib/menu-discovery";
 import { formatPrice } from "@/lib/money";
 import { cartInput } from "@/lib/validation";
 
@@ -55,9 +56,12 @@ export function useCart(slug: string) {
     const existing = items.find((item) => item.productId === productId);
     const quantity = (existing?.quantity ?? 0) + step;
     if (quantity > 20 || quantity < 0 || (!existing && items.length === 40)) return;
-    const next = items.filter((item) => item.productId !== productId);
-    if (quantity) next.push({ ...existing, productId, quantity, options: options ?? existing?.options });
-    write(next);
+    if (!quantity) {
+      if (existing) write(items.filter((item) => item.productId !== productId));
+      return;
+    }
+    const line = { ...existing, productId, quantity, options: options ?? existing?.options };
+    write(existing ? items.map((item) => item.productId === productId ? line : item) : [...items, line]);
   }
 
   function setNotes(productId: string, notes: string) {
@@ -74,20 +78,37 @@ type Product = {
 };
 type Category = { id: string; name: string; parentId: string | null };
 
-function searchText(value: string) {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR").trim();
-}
-
-export function MenuCart({ slug, products, categories = [], bestSellers = [], preview = false, showHighlights = true }: { slug: string; products: Product[]; categories?: Category[]; bestSellers?: string[]; preview?: boolean; showHighlights?: boolean }) {
+export function MenuCart({ slug, products, categories = [], bestSellers = [], purchasedPairs = [], preview = false, showHighlights = true }: {
+  slug: string; products: Product[]; categories?: Category[]; bestSellers?: string[];
+  purchasedPairs?: PurchasedPair[]; preview?: boolean; showHighlights?: boolean;
+}) {
   const { items, change } = useCart(slug);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
-  const words = searchText(search).split(/\s+/).filter(Boolean);
-  const visible = products.filter((item) =>
-    (!category || item.categoryId === category || categories.some((child) => child.id === item.categoryId && child.parentId === category)) &&
-    words.every((word) => searchText(`${item.name} ${item.description} ${item.ingredients}`).includes(word)),
-  );
+  const matches = menuSearch(search);
+  const categoryById = new Map(categories.map((entry) => [entry.id, entry]));
+  const visible = products.filter((item) => {
+    const group = item.categoryId ? categoryById.get(item.categoryId) : undefined;
+    const parent = group?.parentId ? categoryById.get(group.parentId) : undefined;
+    return (!category || group?.id === category || parent?.id === category) &&
+      matches([item.name, item.description, item.ingredients, group?.name ?? "", parent?.name ?? "",
+        ...item.comboItems, ...item.optionGroups.flatMap((option) => [option.name, ...option.choices.map((choice) => choice.label)])]);
+  });
+  const byProduct = new Map(products.map((product) => [product.id, product]));
+  let estimate = 0;
+  let priced = true;
+  for (const item of items) {
+    const product = byProduct.get(item.productId);
+    const options = product && resolveOptions(product.optionGroups, item.options);
+    if (!product || !options || (product.stock !== null && item.quantity > product.stock)) {
+      priced = false;
+      break;
+    }
+    estimate += (product.priceCents + options.reduce((sum, option) => sum + option.surchargeCents, 0)) * item.quantity;
+  }
+  const recommendations = !preview && !search.trim() && !category
+    ? menuRecommendations(products, items.map((item) => item.productId), purchasedPairs) : [];
   return <>
     <div className="catalog-filters">
       <label>Buscar no cardápio<input type="search" value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} /></label>
@@ -101,12 +122,20 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pr
       {categories.filter((item) => !item.parentId).map((item) => <button type="button" key={item.id}
         aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.name}</button>)}
     </nav>}
-    {visible.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
+    {recommendations.length > 0 && <aside className="panel menu-recommendations" aria-labelledby="suggestions">
+      <h2 id="suggestions">Combine com seu pedido</h2>
+      <p>Itens que costumam ser pedidos juntos neste restaurante.</p>
+      <ul>{recommendations.map((product) => <li key={product.id}>
+        <a href={`#produto-${product.id}`}>{product.name}</a><span>{formatPrice(product.priceCents)}</span>
+      </li>)}</ul>
+    </aside>}
+    {visible.length === 0 && <div className="panel empty"><p role="status">Nenhum produto encontrado.</p>
+      <button type="button" className="button secondary" onClick={() => { setSearch(""); setCategory(""); }}>Limpar filtros</button></div>}
     <ul className="menu-grid">{visible.map((product) => {
       const existing = items.find((item) => item.productId === product.id);
       const quantity = existing?.quantity ?? 0;
       const unavailable = quantity >= (product.stock ?? 20) || quantity >= 20 || (!quantity && items.length >= 40);
-      return <li className="panel menu-item" key={product.id}>
+      return <li className="panel menu-item" key={product.id} id={`produto-${product.id}`} tabIndex={-1}>
         <ProductGallery key={product.id} product={product} />
         <div>
           {showHighlights && product.featured && <p className="menu-tag">Em destaque</p>}
@@ -126,13 +155,16 @@ export function MenuCart({ slug, products, categories = [], bestSellers = [], pr
             </div>}
           </div>
           {!preview && product.optionGroups.length > 0 && <OptionsForm product={product} unavailable={unavailable}
-            selections={existing?.options} add={(options) => change(product.id, 1, options)} />}
+            selections={existing?.options} hasItem={quantity > 0} save={(options, adding) => change(product.id, adding ? 1 : 0, options)} />}
           {preview && product.optionGroups.length > 0 && <p><small>Opções: {product.optionGroups.map((group) => group.name).join(", ")}</small></p>}
         </div>
       </li>;
     })}</ul>
     {!preview && count > 0 && <div className="cart-bar">
-      <Link className="button" href={`/checkout/${slug}`}><ShoppingBag size={18} aria-hidden /> Ver carrinho · {count} {count === 1 ? "item" : "itens"}</Link>
+      <div className="cart-bar-summary">
+        {priced && <span>Subtotal estimado <strong>{formatPrice(estimate)}</strong></span>}
+        <Link className="button" href={`/checkout/${slug}`}><ShoppingBag size={18} aria-hidden /> Ver carrinho · {count} {count === 1 ? "item" : "itens"}</Link>
+      </div>
     </div>}
   </>;
 }
@@ -153,16 +185,18 @@ function ProductGallery({ product }: { product: Product }) {
   </figure>;
 }
 
-function OptionsForm({ product, unavailable, selections, add }: {
-  product: Product; unavailable: boolean; selections?: { group: string; label: string }[];
-  add: (options: { group: string; label: string }[]) => void;
+function OptionsForm({ product, unavailable, selections, hasItem, save }: {
+  product: Product; unavailable: boolean; selections?: { group: string; label: string }[]; hasItem: boolean;
+  save: (options: { group: string; label: string }[], adding: boolean) => void;
 }) {
   return <form className="form" onSubmit={(event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const options = product.optionGroups.flatMap((group, index) => data.getAll(`option-${index}`)
       .map((label) => ({ group: group.name, label: String(label) })));
-    if (resolveOptions(product.optionGroups, options)) add(options);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const adding = submitter?.value !== "update";
+    if ((adding ? !unavailable : hasItem) && resolveOptions(product.optionGroups, options)) save(options, adding);
   }}>
     {product.optionGroups.map((group, index) => <fieldset className="promotion-fields" key={group.name}>
       <legend>{group.name}</legend>
@@ -173,6 +207,7 @@ function OptionsForm({ product, unavailable, selections, add }: {
       </label>)}
     </fieldset>)}
     <button className="button secondary" disabled={unavailable}>Adicionar {product.name}</button>
-    {selections && <small>A seleção vale para todas as unidades deste produto no carrinho.</small>}
+    {hasItem && <button className="button secondary" value="update">Atualizar opções de {product.name}</button>}
+    {hasItem && <small>A seleção vale para todas as unidades deste produto no carrinho.</small>}
   </form>;
 }

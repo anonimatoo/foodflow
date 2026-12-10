@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, homologacao]
   pull_request:
-    branches: [main, homologacao]
+    branches: [main, homologacao, feature/fundacao]
 permissions:
   contents: read
 jobs:

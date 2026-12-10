@@ -42,6 +42,6 @@ export default function Home() {
       <details><summary>Preciso instalar um aplicativo para compartilhar o cardápio?</summary><p>O cliente pode abrir o link ou ler o QR Code no navegador.</p></details>
       <details><summary>Posso importar meu cardápio atual?</summary><p>Sim. O Smart Import permite revisar os dados de arquivos compatíveis antes de cadastrar os produtos.</p></details>
     </section>
-    <footer className="landing-footer"><strong>FoodFlow Pro X</strong><Link href="/privacidade">Privacidade</Link><Link href="/termos">Termos de uso</Link><Link href="/entrar">Acessar minha conta</Link></footer>
+    <footer className="landing-footer"><strong>FoodFlow Pro</strong><span>Seu restaurante vende. O FoodFlow cuida do resto.</span><Link href="/privacidade">Privacidade</Link><Link href="/termos">Termos de uso</Link><Link href="/entrar">Acessar minha conta</Link></footer>
   </div>;
 }
