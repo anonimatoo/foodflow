@@ -366,8 +366,8 @@ test("vincula uma foto da galeria do restaurante ao produto sem copiar URL", asy
     const tenant = (await client.query("select id from tenants where slug = $1", ["bistro-foto"])).rows[0].id;
     const photo = "https://example.test/foto.webp";
     await client.query(
-      "insert into menu_assets (tenant_id, public_id, url, thumbnail_url) values ($1, $2, $3, $3)",
-      [tenant, `fixture-${randomUUID()}`, photo],
+      "insert into menu_assets (id, tenant_id, public_id, url, thumbnail_url) values ($1, $2, $3, $4, $4)",
+      [randomUUID(), tenant, `fixture-${randomUUID()}`, photo],
     );
     await page.getByRole("link", { name: "Produtos e categorias" }).click();
     await page.getByLabel("Nome", { exact: true }).fill("Pão da casa");
