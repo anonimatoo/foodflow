@@ -25,6 +25,12 @@ Os testes locais usam evidências simuladas e cobrem assinatura, divergência, e
 - [SDK oficial React](https://github.com/mercadopago/sdk-react)
 - [Exemplo oficial de Pix](https://github.com/mercadopago/pix-payment-sample-node)
 
+### Diagnóstico administrativo reutilizável
+
+No checkout atualizado do Kali, execute `npm run homologacao:financeiro:verificar -- "$(git rev-parse HEAD)"`. O comando carrega `/root/.config/foodflow/homologacao.env` e consulta, de forma independente, a versão ativa na Cloudflare, as quatro flags, a presença dos cinco segredos, o diagnóstico HTTPS e Hyperdrive e a identidade de teste no Mercado Pago. A saída contém apenas o resultado de cada consulta e o ID da versão ativa. O comando sai com erro se faltar alguma evidência e não modifica a implantação.
+
+Uma implantação sem tag não confirma o commit, mesmo que o HTTPS e o banco respondam. Em uma futura implantação expressamente autorizada, publique a partir de um checkout limpo e use `--tag "$(git rev-parse HEAD)"` no comando Wrangler para registrar a revisão. A consulta de identidade usa a credencial da plataforma. A conexão e a identidade de cada vendedor continuam a exigir o fluxo OAuth no painel do restaurante.
+
 ## Renovação, conciliação e comissão de teste
 
 O servidor tenta renovar tokens próximos de expirar com bloqueio por vendedor e preserva o vínculo da conta. A renovação compartilhada continua restrita ao sandbox. O Cron Trigger pode renovar conexões e reivindicar lotes de cobranças em atraso na conciliação. A conciliação automática permanece desativada até haver cron e segredos no ambiente remoto. O webhook mantém sua conferência independente.

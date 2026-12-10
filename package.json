@@ -22,6 +22,7 @@
     "neon:inspect": "tsx scripts/neon.ts",
     "db:connect": "tsx scripts/migrate.ts --connect-only",
     "cloudflare:verify": "tsx scripts/cloudflare-verify.ts",
+    "homologacao:financeiro:verificar": "bash scripts/verify-financial-homologation.sh",
     "mp:verify": "tsx scripts/mercado-pago-verify.ts",
     "vercel:verify": "tsx scripts/vercel-verify.ts",
     "cloudflare:preflight": "tsx scripts/cloudflare-preflight.ts",
