@@ -1,4 +1,4 @@
-const endpoint = "https://api.mercadopago.com/users/me";
+export const sandboxIdentityEndpoint = "https://api.mercadopago.com/users/me";
 
 const dnsErrors = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ENODATA"]);
 const tlsErrors = new Set([
@@ -12,6 +12,7 @@ function transportFailure(error: unknown, signal: AbortSignal) {
   for (let depth = 0; depth < 6 && error && typeof error === "object"; depth++) {
     const { code, name, cause } = error as { code?: string; name?: string; cause?: unknown };
     if (name === "TimeoutError" || name === "AbortError" || (code && timeoutErrors.has(code))) return "timeout";
+    if (code === "ENOENT") return "curl_indisponivel";
     if (code && dnsErrors.has(code)) return "erro_dns";
     if (code && (tlsErrors.has(code) || code.startsWith("ERR_TLS_") || code.startsWith("ERR_SSL_"))) return "erro_tls";
     error = cause;
@@ -31,7 +32,7 @@ export async function verifySandboxIdentity(
 
   const signal = AbortSignal.timeout(8000);
   try {
-    const response = await request(endpoint, {
+    const response = await request(sandboxIdentityEndpoint, {
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       redirect: "manual",
       signal,

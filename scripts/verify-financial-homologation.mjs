@@ -57,6 +57,7 @@ const identityReasons = {
   credencial_ausente: "credencial sandbox ausente",
   credencial_invalida: "credencial inválida para sandbox",
   timeout: "timeout do Mercado Pago",
+  curl_indisponivel: "curl indisponível no terminal",
   erro_dns: "erro DNS",
   erro_tls: "erro TLS",
   erro_transporte: "falha de transporte HTTP",
@@ -122,13 +123,20 @@ check("HTTPS, Hyperdrive e papel restrito", () => {
 check("Identidade da credencial sandbox da plataforma", () => {
   const result = run(process.execPath, ["--import", "tsx", "scripts/mercado-pago-verify.ts", "--json"]);
   const report = readJson(result.stdout);
-  if (result.status === 0 && report.code === "identidade_confirmada") return;
-  if (report.code === "erro_http" && Number.isInteger(report.status) && report.status >= 200 && report.status <= 599) {
-    const reason = "Mercado Pago respondeu HTTP " + report.status;
-    safeReasons.add(reason);
-    throw new Error(reason);
+  const transport = report.transport === "curl_ipv4" ? "curl IPv4" : "Node.js fetch";
+  const firstFailure = report.primaryFailure === "timeout" ? "timeout"
+    : report.primaryFailure === "erro_dns" ? "erro DNS" : undefined;
+  const via = firstFailure ? `${transport} após ${firstFailure} no Node.js fetch` : transport;
+  if (result.status === 0 && report.code === "identidade_confirmada") {
+    console.log("Transporte da evidência · " + via);
+    return;
   }
-  throw new Error(Object.hasOwn(identityReasons, report.code) ? identityReasons[report.code] : "resposta inválida");
+  const detail = report.code === "erro_http" && Number.isInteger(report.status) && report.status >= 200 && report.status <= 599
+    ? "Mercado Pago respondeu HTTP " + report.status
+    : Object.hasOwn(identityReasons, report.code) ? identityReasons[report.code] : "resposta inválida";
+  const reason = detail + " · " + via;
+  safeReasons.add(reason);
+  throw new Error(reason);
 });
 
 console.log(process.exitCode ? "Resultado consolidado · existem verificações pendentes ou reprovadas." : "Resultado consolidado · aprovado.");

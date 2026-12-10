@@ -13,6 +13,10 @@ source "$config"
 set +a
 
 export WRANGLER_SEND_METRICS=false
+if [[ $# == 1 && $1 == --identidade ]]; then
+  exec node --import tsx scripts/mercado-pago-verify.ts
+fi
+
 if [[ ${1:-} == --publicar ]]; then
   shift
   sha=${1:-}

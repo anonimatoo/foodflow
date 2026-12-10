@@ -31,6 +31,14 @@ No checkout atualizado do Kali, execute `npm run homologacao:financeiro:verifica
 
 Uma implantação sem tag não confirma o commit, mesmo que o HTTPS e o banco respondam. Para uma implantação expressamente autorizada, execute `npm run homologacao:financeiro:verificar -- --publicar "$(git rev-parse HEAD)"`. O procedimento valida o checkout limpo contra a ponta de `feature/fundacao`, exige sandbox com as quatro flags desativadas, publica com a opção oficial `wrangler deploy --tag` e consulta a versão ativa após o deploy. A consulta de identidade usa a credencial da plataforma. A conexão e a identidade de cada vendedor continuam a exigir o fluxo OAuth no painel do restaurante.
 
+### Consulta de identidade no Kali sobre Android
+
+Use `npm run homologacao:financeiro:verificar -- --identidade` quando a infraestrutura e o SHA publicado já estiverem confirmados. Esse modo carrega a configuração protegida existente e executa apenas a consulta de identidade. O Node.js tenta o endpoint oficial primeiro. Em caso de timeout ou falha de DNS, o CLI consulta o mesmo endpoint com `curl --ipv4`. HTTP 401 ou 403, falhas TLS e respostas inválidas são reportados pelo transporte que os observou. A saída registra o transporte que produziu a evidência e omite o identificador da conta, o corpo da resposta e as credenciais. Mudanças somente nesse diagnóstico dispensam deploy.
+
+### Evidências da conexão de vendedor
+
+Com as quatro flags desativadas, conecte um vendedor oficial de teste no painel **Mercado Pago** de um restaurante fictício. Confira a identidade pelo diagnóstico do painel e reabra a sessão para validar que o vínculo continua disponível. Verifique em outro restaurante fictício que o vínculo continua ausente. A leitura da identidade através da conexão persistida exercita a descriptografia. Os testes de integração verificam separadamente que os tokens gravados estão cifrados e vinculados ao restaurante. As próximas janelas autorizadas, Pix e depois cartão, devem registrar confirmação do provedor, webhook assinado com reentrega, liberação à cozinha, uma única baixa de estoque, estorno e conciliação.
+
 ## Renovação, conciliação e comissão de teste
 
 O servidor tenta renovar tokens próximos de expirar com bloqueio por vendedor e preserva o vínculo da conta. A renovação compartilhada continua restrita ao sandbox. O Cron Trigger pode renovar conexões e reivindicar lotes de cobranças em atraso na conciliação. A conciliação automática permanece desativada até haver cron e segredos no ambiente remoto. O webhook mantém sua conferência independente.
