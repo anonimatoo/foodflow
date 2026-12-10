@@ -10,7 +10,7 @@ export const viewport: Viewport = { themeColor: "#1B132B" };
 export const metadata: Metadata = {
   title: { default: "FoodFlow Pro", template: "%s | FoodFlow Pro" },
   icons: { icon: "/foodflow-mark.svg" },
-  description: "Seu WhatsApp vendendo. Sua cozinha produzindo.",
+  description: "Seu restaurante vende. O FoodFlow cuida do resto.",
 };
 
 export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {

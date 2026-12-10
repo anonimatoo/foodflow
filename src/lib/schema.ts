@@ -119,6 +119,7 @@ export const orders = pgTable("orders", {
     customerName: string; email: string; phone: string; modality: "pickup" | "delivery"; address: string;
     shopName: string; legalName: string; cnpj: string; preparationMinutes: number; termsVersion: string; maxInstallments?: number; whatsappReminder?: boolean;
   }>(),
+  consumerPrivate: boolean().notNull().default(false),
   deliveryFeeCents: integer().notNull().default(0),
   discountCents: bigint({ mode: "number" }).notNull().default(0),
   totalCents: bigint({ mode: "number" }),
@@ -481,4 +482,66 @@ export const orderIngredientUsage = pgTable("order_ingredient_usage", {
   foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
   foreignKey({ columns: [table.tenantId, table.ingredientId], foreignColumns: [ingredients.tenantId, ingredients.id] }),
   check("order_ingredient_quantity_positive", sql`${table.quantity} > 0`),
+]);
+
+export const consumers = pgTable("consumers", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull().references(() => tenants.id),
+  email: text().notNull(),
+  name: text().notNull(),
+  phone: text(),
+  passwordHash: text().notNull(),
+  recoveryHash: text().notNull(),
+  whatsappOptIn: boolean().notNull().default(false),
+}, (table) => [
+  unique("consumer_tenant_email").on(table.tenantId, table.email),
+  unique("consumer_tenant_id").on(table.tenantId, table.id),
+]);
+
+export const consumerSessions = pgTable("consumer_sessions", {
+  tokenHash: text().primaryKey(),
+  tenantId: uuid().notNull(),
+  consumerId: uuid().notNull(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.tenantId, table.consumerId], foreignColumns: [consumers.tenantId, consumers.id] }).onDelete("cascade"),
+  index("consumer_sessions_owner").on(table.tenantId, table.consumerId),
+]);
+
+export const consumerAddresses = pgTable("consumer_addresses", {
+  id: uuid().primaryKey().defaultRandom(),
+  tenantId: uuid().notNull(),
+  consumerId: uuid().notNull(),
+  label: text().notNull(),
+  cep: text().notNull(),
+  street: text().notNull(),
+  number: text().notNull(),
+  complement: text().notNull(),
+  neighborhood: text().notNull(),
+  city: text().notNull(),
+  state: text().notNull(),
+  reference: text().notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.tenantId, table.consumerId], foreignColumns: [consumers.tenantId, consumers.id] }).onDelete("cascade"),
+  index("consumer_addresses_owner").on(table.tenantId, table.consumerId),
+]);
+
+export const consumerFavorites = pgTable("consumer_favorites", {
+  tenantId: uuid().notNull(),
+  consumerId: uuid().notNull(),
+  productId: uuid().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.consumerId, table.productId] }),
+  foreignKey({ columns: [table.tenantId, table.consumerId], foreignColumns: [consumers.tenantId, consumers.id] }).onDelete("cascade"),
+  foreignKey({ columns: [table.tenantId, table.productId], foreignColumns: [products.tenantId, products.id] }),
+]);
+
+export const consumerOrders = pgTable("consumer_orders", {
+  tenantId: uuid().notNull(),
+  consumerId: uuid().notNull(),
+  orderId: uuid().primaryKey(),
+}, (table) => [
+  foreignKey({ columns: [table.tenantId, table.consumerId], foreignColumns: [consumers.tenantId, consumers.id] }).onDelete("cascade"),
+  foreignKey({ columns: [table.tenantId, table.orderId], foreignColumns: [orders.tenantId, orders.id] }),
+  index("consumer_orders_owner").on(table.tenantId, table.consumerId),
 ]);

@@ -5,11 +5,11 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { mayEditMenu, restaurantAccess } from "@/lib/access";
 import { csvLimitBytes } from "@/lib/catalog-csv";
-import { catalogImportDigest, commitSmartCatalog, readSmartCatalog, reviewSmartCatalog, withdrawSmartBatch } from "@/lib/smart-import";
+import { catalogImportDigest, commitSmartCatalog, readSmartCatalog, reviewSmartCatalog, reviseImportRows, withdrawSmartBatch } from "@/lib/smart-import";
 import { requireUser } from "@/lib/session";
 
 type CsvState = { digest?: string; error?: string; message?: string; preview?: {
-  name: string; priceCents: number; category?: string; duplicate: boolean; imageMissing: boolean;
+  name: string; description: string; priceCents: number; category?: string; duplicate: boolean; imageMissing: boolean;
 }[] };
 
 export async function importCatalog(slug: string, previous: CsvState, form: FormData): Promise<CsvState> {
@@ -28,10 +28,13 @@ export async function importCatalog(slug: string, previous: CsvState, form: Form
   const source = z.enum(["csv", "pdf", "json", "xlsx", "photo", "text"]).catch("csv").parse(form.get("source"));
   const result = readSmartCatalog(await file.text(), source);
   if ("error" in result) return { error: result.error };
-  const digest = source + ":" + catalogImportDigest(result.values);
+  const raw = form.get("corrections");
+  const updated = typeof raw === "string" ? reviseImportRows(result.values, raw) : result;
+  if ("error" in updated) return { ...previous, error: updated.error };
+  const digest = source + ":" + catalogImportDigest(updated.values);
   if (form.get("intent") === "import" && previous.digest === digest) {
     try {
-      const saved = await commitSmartCatalog(access.tenant.id, actor, source, result.values, form.has("skipDuplicates"));
+      const saved = await commitSmartCatalog(access.tenant.id, actor, source, updated.values, form.has("skipDuplicates"));
       if ("error" in saved) return { ...previous, error: saved.error };
       if ("duplicateBatch" in saved) return { message: "O conteúdo já foi registrado no histórico de importações." };
       revalidatePath(`/painel/${slug}`);
@@ -40,7 +43,9 @@ export async function importCatalog(slug: string, previous: CsvState, form: Form
       return { ...previous, error: "A importação foi interrompida. O lote não foi gravado." };
     }
   }
-  const rows = await reviewSmartCatalog(access.tenant.id, result.values);
-  return { digest, preview: rows.map(({ product, duplicate }) =>
-    ({ name: product.name, priceCents: product.priceCents, category: product.category, duplicate, imageMissing: !product.imageUrl })) };
+  const rows = await reviewSmartCatalog(access.tenant.id, updated.values);
+  return { digest,
+    message: typeof raw === "string" ? "Correções conferidas. Confirme a importação dos rascunhos." : undefined,
+    preview: rows.map(({ product, duplicate }) =>
+    ({ name: product.name, description: product.description, priceCents: product.priceCents, category: product.category, duplicate, imageMissing: !product.imageUrl })) };
 }

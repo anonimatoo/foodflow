@@ -5,7 +5,7 @@ import { inspectCatalogCsv } from "./catalog-csv";
 import { db } from "./db";
 import { catalogNameKey } from "./menu-scanner";
 import { catalogImportBatches, menuCategories, products } from "./schema";
-import { catalogProductInput } from "./validation";
+import { catalogProductInput, productInput } from "./validation";
 
 export type ImportSource = typeof catalogImportBatches.$inferSelect.source;
 type ImportProduct = Omit<typeof products.$inferInsert, "id" | "tenantId"> & { category?: string };
@@ -88,6 +88,35 @@ export function readSmartCatalog(input: string, source: ImportSource): { values:
     values.push({ ...details, priceCents: price, promotionalPriceCents: promotionalPrice, imageUrl: imageUrl || null, category: data.categoria || undefined });
   }
   return { values };
+}
+
+const correction = z.object({
+  row: z.number().int().nonnegative(),
+  name: productInput.shape.name.optional(),
+  description: productInput.shape.description.optional(),
+  price: productInput.shape.price.optional(),
+  category: z.string().trim().max(80).refine((name) => !name || name.length >= 2).optional(),
+});
+
+export function reviseImportRows(values: ImportProduct[], raw: string) {
+  if (new TextEncoder().encode(raw).byteLength > 128 * 1024) return { error: "O tamanho das correções excede o limite." } as const;
+  let payload: unknown;
+  try { payload = JSON.parse(raw); } catch { return { error: "As correções estão malformadas." } as const; }
+  const edits = z.array(correction).max(values.length).safeParse(payload);
+  if (!edits.success) return { error: "Revise os campos corrigidos." } as const;
+  const result = [...values];
+  const seen = new Set<number>();
+  for (const { row, name, description, price, category } of edits.data) {
+    if (!values[row] || seen.has(row)) return { error: "Uma correção não corresponde ao arquivo revisado." } as const;
+    seen.add(row);
+    const item = values[row];
+    if (price !== undefined && item.promotionalPriceCents != null && price <= item.promotionalPriceCents) {
+      return { error: `Registro ${row + 1}: mantenha o preço acima da promoção informada no arquivo.` } as const;
+    }
+    result[row] = { ...item, name: name ?? item.name, description: description ?? item.description, priceCents: price ?? item.priceCents,
+      ...(category === undefined ? {} : { category: category || undefined }) };
+  }
+  return { values: result } as const;
 }
 
 const key = (name: string) => catalogNameKey(name);

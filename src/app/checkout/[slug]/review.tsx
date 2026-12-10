@@ -9,6 +9,8 @@ import { RecoverCart } from "./recover";
 import { useCart } from "../../cart";
 import { reviewCart, submitCheckout } from "../actions";
 
+type Modality = "pickup" | "delivery";
+
 type Props = {
   slug: string;
   pix: boolean;
@@ -19,12 +21,17 @@ type Props = {
   requestId: string;
   recovery?: boolean;
   origin?: string;
+  consumer?: { id: string; email: string; name: string; phone: string | null };
+  addresses: { id: string; label: string; text: string }[];
 };
 
 export function Review(props: Props) {
   const { items, change, setNotes, replaceItems } = useCart(props.slug);
   const itemKey = JSON.stringify(items);
+  const [modality, setModality] = useState<Modality>("pickup");
   return <>
+    <p><Link href={`/cardapio/${props.slug}/conta`}>{props.consumer ? "Minha conta de cliente" : "Entrar ou criar conta"}</Link>
+      {props.consumer ? " · Seus pedidos ficarão no histórico." : " · Você também pode continuar como visitante."}</p>
     {items.length > 0 && <div className="form">{items.map((item, index) => <div key={item.productId}>
       <div className="actions">
         <span>Item {index + 1} · {item.quantity} {item.quantity === 1 ? "unidade" : "unidades"}</span>
@@ -34,15 +41,18 @@ export function Review(props: Props) {
         if (event.currentTarget.value !== (item.notes ?? "")) setNotes(item.productId, event.currentTarget.value);
       }} /></label>
     </div>)}</div>}
-    <Quote key={itemKey} {...props} items={items} />
+    <Quote key={itemKey} {...props} items={items} modality={modality} setModality={setModality} />
     {props.recovery && <RecoverCart slug={props.slug} origin={props.origin} items={items} replaceItems={replaceItems} />}
   </>;
 }
 
-function Quote(props: Props & { items: { productId: string; quantity: number; notes?: string; options?: z.output<typeof selectedOptions> }[] }) {
+function Quote(props: Props & {
+  items: { productId: string; quantity: number; notes?: string; options?: z.output<typeof selectedOptions> }[];
+  modality: Modality; setModality: (value: Modality) => void;
+}) {
   const { slug, items, pix, card, deliveryFee, minimum, preparationMinutes, requestId } = props;
   const enabled = pix || card;
-  const [modality, setModality] = useState<"pickup" | "delivery">("pickup");
+  const { modality, setModality } = props;
   const [quote, refresh, pending] = useActionState(async (_: unknown, form: FormData) => {
     try {
       return await reviewCart(slug, items, String(form.get("coupon") ?? ""));
@@ -79,13 +89,17 @@ function Quote(props: Props & { items: { productId: string; quantity: number; no
       <p className="quote-total">Descontos <strong>{formatPrice(quote.discount)}</strong></p>
       {applied && <p className="quote-total">Cupom {applied.code}<strong>−{formatPrice(couponDiscount)}</strong></p>}
       {"couponRejected" in quote && quote.couponRejected && <p>O cupom informado não foi aplicado.</p>}
+      {deliveryFee !== null && <label>Receber pedido<select value={modality} onChange={(event) =>
+        setModality(event.target.value === "delivery" ? "delivery" : "pickup")}>
+        <option value="pickup">Retirar no restaurante</option><option value="delivery">Receber por entrega</option>
+      </select></label>}
       <p className="quote-total">Entrega <strong>{formatPrice(fee)}</strong></p>
       <p className="quote-total"><span>Total</span><output aria-label="Total do pedido"><strong>{formatPrice(quote.subtotal + fee - couponDiscount)}</strong></output></p>
       {preparationMinutes && <p>Preparo estimado: {preparationMinutes} min</p>}
       {quote.subtotal < minimum && <p>Pedido mínimo de {formatPrice(minimum)}.</p>}
       {enabled && quote.subtotal >= minimum && <GuestForm
         slug={slug} items={items} requestId={requestId} subtotal={quote.subtotal} total={quote.subtotal + fee - couponDiscount} coupon={applied?.code ?? ""}
-        deliveryFee={deliveryFee} modality={modality} setModality={setModality} pix={pix} card={card}
+        modality={modality} pix={pix} card={card} consumer={props.consumer} addresses={props.addresses}
       />}
     </div>}
     {!enabled && <p>Pedidos e pagamentos online ainda estão indisponíveis neste checkout.</p>}
@@ -93,22 +107,27 @@ function Quote(props: Props & { items: { productId: string; quantity: number; no
   </>;
 }
 
-function GuestForm({ slug, items, requestId, subtotal, total, coupon, deliveryFee, modality, setModality, pix, card }: {
+function GuestForm({ slug, items, requestId, subtotal, total, coupon, modality, pix, card, consumer, addresses }: {
   slug: string; items: unknown; requestId: string; subtotal: number; total: number; coupon: string;
-  deliveryFee: number | null; modality: "pickup" | "delivery"; setModality: (value: "pickup" | "delivery") => void; pix: boolean; card: boolean;
+  modality: Modality; pix: boolean; card: boolean; consumer: Props["consumer"]; addresses: Props["addresses"];
 }) {
-  const [state, action, pending] = useActionState(submitCheckout.bind(null, slug, items, requestId, subtotal, total), {});
+  const [state, action, pending] = useActionState(submitCheckout.bind(null, slug, items, requestId, subtotal, total, consumer?.id ?? null), {});
+  const [address, setAddress] = useState("");
   return <form className="form" action={action}>
     <h2>Dados para o pedido de teste</h2>
     <input type="hidden" name="coupon" value={coupon} />
-    <label>Nome<input name="customerName" autoComplete="name" required maxLength={120} /></label>
-    <label>E-mail<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-    <label>Telefone<input name="phone" type="tel" autoComplete="tel" required maxLength={24} /></label>
-    <label>Modalidade<select name="modality" value={modality} onChange={(event) => setModality(event.target.value === "delivery" ? "delivery" : "pickup")}>
-      <option value="pickup">Retirada</option>
-      {deliveryFee !== null && <option value="delivery">Entrega</option>}
-    </select></label>
-    {modality === "delivery" && <label>Endereço completo<textarea name="address" autoComplete="street-address" minLength={12} maxLength={250} required /></label>}
+    <label>Nome<input name="customerName" defaultValue={consumer?.name} autoComplete="name" required maxLength={120} /></label>
+    <label>E-mail<input name="email" type="email" autoComplete="email" defaultValue={consumer?.email} readOnly={Boolean(consumer)} required maxLength={254} /></label>
+    <label>Telefone<input name="phone" type="tel" autoComplete="tel" defaultValue={consumer?.phone ?? undefined} required maxLength={24} /></label>
+    <input type="hidden" name="modality" value={modality} />
+    {modality === "delivery" && <>
+      {addresses.length > 0 && <label>Usar endereço salvo<select defaultValue="" onChange={(event) =>
+        setAddress(addresses.find((entry) => entry.id === event.target.value)?.text ?? "")}>
+        <option value="">Digitar endereço</option>{addresses.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+      </select></label>}
+      <label>Endereço completo<textarea name="address" autoComplete="street-address" minLength={12} maxLength={250}
+        value={address} onChange={(event) => setAddress(event.target.value)} required /></label>
+    </>}
     {modality === "pickup" && <input type="hidden" name="address" value="" />}
     <label>Forma de pagamento<select name="paymentMethod">
       {pix && <option value="pix">Pix de teste</option>}

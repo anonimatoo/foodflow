@@ -6,6 +6,9 @@ import { formatPrice } from "@/lib/money";
 import { PdfCatalogInput } from "./pdf-catalog-input";
 import { importCatalog } from "./catalog-csv-actions";
 
+type ReviewField = "name" | "price" | "description" | "category";
+type Repairs = Record<number, Partial<Record<ReviewField, string>>>;
+
 type Source = "csv" | "json" | "xlsx" | "pdf";
 const sources = [
   { key: "csv", label: "CSV", detail: "Modelo FoodFlow", icon: FileSpreadsheet },
@@ -46,13 +49,19 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [ready, setReady] = useState(false);
+  const [repairs, setRepairs] = useState<Repairs>({});
   const [state, action, pending] = useActionState(importCatalog.bind(null, slug), {});
   function changeSource(value: Source) {
-    setSource(value); setSelected(null); setError(""); setReady(false);
+    setSource(value); setSelected(null); setError(""); setReady(false); setRepairs({});
   }
   return <>
     <form className="form smart-import" action={(data) => {
-      if (data.get("intent") === "preview") setReady(true);
+      if (data.get("intent") === "preview") {
+        setReady(true);
+        setRepairs({});
+      } else if (Object.keys(repairs).length) {
+        data.set("corrections", JSON.stringify(Object.entries(repairs).map(([row, edit]) => ({ row: Number(row), ...edit }))));
+      }
       if (selected) data.set("csv", selected);
       data.set("source", source === "pdf" ? extractedSource : source);
       action(data);
@@ -67,7 +76,7 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
           <option value="json">JSON estruturado</option><option value="pdf">PDF, imagem ou texto copiado</option></select></label>
         {source !== "pdf" && <label>Arquivo {source.toUpperCase()}<input key={source} type="file" accept={accepts[source]} onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
-          setSelected(null); setError(""); setReady(false);
+          setSelected(null); setError(""); setReady(false); setRepairs({});
           if (!file) return;
           if (source !== "xlsx") { setSelected(file); return; }
           setReading(true);
@@ -75,7 +84,7 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
           catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler o XLSX."); }
           finally { setReading(false); }
         }} /></label>}
-        {source === "pdf" && <PdfCatalogInput onReviewed={(file, provenance) => { setSelected(file); setExtractedSource(provenance); setReady(false); }} />}
+        {source === "pdf" && <PdfCatalogInput onReviewed={(file, provenance) => { setSelected(file); setExtractedSource(provenance); setReady(false); setRepairs({}); }} />}
       </fieldset>
       {reading && <p role="status">Preparando a primeira aba no navegador…</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -90,13 +99,29 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
         <legend>2. Revise os produtos e confirme</legend>
         <p>{state.preview.length} registros reconhecidos. Os itens novos entram como rascunhos.</p>
         <ul className="product-list">{state.preview.map((row, index) =>
-          <li key={index}><span>{row.name}{row.category && ` · ${row.category}`}
+          <li key={index}><div><span>{row.name}{row.category && ` · ${row.category}`}
             <small>{row.duplicate ? " · Duplicado" : ""}{row.imageMissing ? " · Sem foto" : ""}</small>
-          </span><strong>{formatPrice(row.priceCents)}</strong></li>,
+          </span><details><summary>Corrigir produto {index + 1}</summary>
+            <div className="form">
+              {([
+                ["name", "Nome", row.name, 100],
+                ["price", "Preço em reais", (row.priceCents / 100).toFixed(2).replace(".", ","), 16],
+                ["category", "Categoria", row.category ?? "", 80],
+                ["description", "Descrição", row.description, 500],
+              ] as const).map(([field, label, original, length]) => <label key={field}>{label} do registro {index + 1}
+                <input value={repairs[index]?.[field] ?? original} maxLength={length} inputMode={field === "price" ? "decimal" : undefined}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setRepairs((previous) => ({ ...previous, [index]: { ...previous[index], [field]: value } }));
+                  }} />
+              </label>)}
+            </div>
+          </details></div><strong>{formatPrice(row.priceCents)}</strong></li>,
         )}</ul>
         {state.preview.some((row) => row.duplicate) && <label className="check-label">
           <input type="checkbox" name="skipDuplicates" /> Ignorar duplicados e importar só produtos novos
         </label>}
+        {Object.keys(repairs).length > 0 && <button className="button secondary" name="intent" value="revise" disabled={pending}>Conferir correções</button>}
         <button className="button" name="intent" value="import" disabled={pending}>Importar rascunhos</button>
       </fieldset>}
     </form>

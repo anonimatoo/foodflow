@@ -7,7 +7,7 @@ import { couponCode, quoteCoupon } from "./coupons";
 import { sandboxCommissionCents, sandboxSplitEligible } from "./mercado-pago/split";
 import { snapshotOrderIngredients } from "./order-ingredient-stock";
 import { db } from "./db";
-import { couponRedemptions, orderItems, orderPayments, orders, orderSequences, tenants, tenantSettings } from "./schema";
+import { consumers, consumerOrders, couponRedemptions, orderItems, orderPayments, orders, orderSequences, tenants, tenantSettings } from "./schema";
 import { storeOpen } from "./store-hours";
 import { checkoutTermsVersion } from "./checkout-policies";
 import { cartInput, checkoutGuest } from "./validation";
@@ -24,7 +24,7 @@ const draftInput = z.object({
   method: z.enum(["pix", "card"]).default("pix"),
 });
 
-export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sellerId?: string): Promise<OrderResult> {
+export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sellerId?: string, consumerId?: string): Promise<OrderResult> {
   const parsed = draftInput.safeParse(rawInput);
   if (!parsed.success) return { error: "invalid_request" } as const;
   const { key, items, expectedSubtotalCents, expectedTotalCents, guest, method, coupon } = parsed.data;
@@ -32,7 +32,7 @@ export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sel
   const requestGuest = guest ? { ...guest, address: guest.modality === "pickup" ? "" : guest.address } : undefined;
   const sortedItems = [...items].sort((left, right) => left.productId.localeCompare(right.productId));
   const requestHash = createHash("sha256")
-    .update(JSON.stringify(requestGuest ? [sortedItems, expectedSubtotalCents, expectedTotalCents, requestGuest, sellerId, method, ...(coupon ? [coupon] : [])] : [sortedItems, expectedSubtotalCents]))
+    .update(JSON.stringify(requestGuest ? [sortedItems, expectedSubtotalCents, expectedTotalCents, requestGuest, sellerId, method, ...(coupon ? [coupon] : []), ...(consumerId ? [{ consumerId }] : [])] : [sortedItems, expectedSubtotalCents]))
     .digest("hex");
 
   return db().transaction(async (tx) => {
@@ -42,6 +42,12 @@ export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sel
       .where(and(eq(orders.tenantId, tenantId), eq(orders.idempotencyKey, key)));
     if (previous) {
       return previous.requestHash === requestHash ? { order: previous } : { error: "idempotency_conflict" } as const;
+    }
+
+    if (consumerId && requestGuest) {
+      const [account] = await tx.select({ id: consumers.id }).from(consumers)
+        .where(and(eq(consumers.tenantId, tenantId), eq(consumers.id, consumerId), eq(consumers.email, requestGuest.email))).for("share");
+      if (!account) return { error: "consumer_unavailable" } as const;
     }
 
     const quote = await quoteCart(tenantId, sortedItems, tx);
@@ -88,9 +94,11 @@ export async function createUnpaidOrder(tenantId: string, rawInput: unknown, sel
       deliveryFeeCents,
       totalCents,
       checkout,
+      consumerPrivate: Boolean(consumerId && checkout),
       expiresAt: sql`now() + interval '30 minutes'`,
     }).returning();
 
+    if (consumerId && checkout) await tx.insert(consumerOrders).values({ tenantId, consumerId, orderId: order.id });
     if (redeemed) {
       await tx.insert(couponRedemptions).values({ tenantId, orderId: order.id, couponId: redeemed.id, discountCents: couponDiscount });
     }

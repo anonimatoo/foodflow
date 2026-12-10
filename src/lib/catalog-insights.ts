@@ -41,3 +41,32 @@ export async function catalogSalesInsights(tenantId: string) {
   ]);
   return { categories: categories.rows, pairs: pairs.rows };
 }
+
+/** Public menu suggestions use aggregate co-purchases among the latest 200 confirmed orders. */
+export async function publicMenuPairs(tenantId: string) {
+  const { rows } = await db().execute<{ first: string; second: string; support: number }>(sql`
+    with recent as (
+      select payment.order_id
+      from order_payments payment
+      join orders o on o.tenant_id = payment.tenant_id and o.id = payment.order_id
+      where payment.tenant_id = ${tenantId} and o.financial_status = 'approved'
+        and o.operational_status in ('confirmed', 'preparing', 'ready', 'awaiting_pickup', 'out_for_delivery', 'delivered', 'completed')
+        and payment.confirmed_at >= now() - interval '90 days'
+      order by payment.confirmed_at desc, payment.order_id
+      limit 200
+    ), items as (
+      select item.order_id, item.product_id
+      from recent
+      join order_items item on item.tenant_id = ${tenantId} and item.order_id = recent.order_id
+      join products product on product.tenant_id = item.tenant_id and product.id = item.product_id
+      where product.is_active and not product.import_withdrawn and (product.stock is null or product.stock > 0)
+    )
+    select first.product_id as first, second.product_id as second, count(*)::int as support
+    from items first join items second on first.order_id = second.order_id and first.product_id < second.product_id
+    group by first.product_id, second.product_id
+    having count(*) >= 2
+    order by support desc, first.product_id, second.product_id
+    limit 48
+  `);
+  return rows;
+}

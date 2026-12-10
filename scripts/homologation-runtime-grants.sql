@@ -18,3 +18,8 @@ GRANT UPDATE ON
 TO foodflow_homolog_runtime;
 GRANT DELETE ON public.ingredient_movements, public.memberships, public.menu_assets, public.payment_integrations,
   public.payment_oauth_states, public.recipe_ingredients, public.sessions TO foodflow_homolog_runtime;
+GRANT SELECT, INSERT ON public.consumers, public.consumer_sessions, public.consumer_addresses,
+  public.consumer_favorites, public.consumer_orders TO foodflow_homolog_runtime;
+GRANT UPDATE ON public.consumers, public.consumer_addresses TO foodflow_homolog_runtime;
+GRANT DELETE ON public.consumers, public.consumer_sessions, public.consumer_addresses,
+  public.consumer_favorites TO foodflow_homolog_runtime;

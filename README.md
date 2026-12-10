@@ -41,3 +41,7 @@ No painel do restaurante, abra **Extrair cardápio de PDF** na seção de import
 A ficha técnica em vigor no checkout determina as quantidades de ingredientes básicos do pedido. O FoodFlow registra essas quantidades e só baixa o saldo quando a evidência financeira válida permite liberar o pedido. A baixa é integral: se um ingrediente estiver em falta, o pedido pago fica em revisão e nenhum ingrediente da ficha é baixado. Em **Pagamentos de teste**, confira a quantidade necessária, registre a reposição e consulte o provedor novamente enquanto o pedido estiver no prazo. Pedidos cancelados ou expirados sem liberação não baixam ingredientes. Um cancelamento ou reembolso após a preparação não recompõe saldo automaticamente; registre qualquer devolução física separadamente.
 
 A composição gravada no pedido é independente de alterações posteriores na ficha. Pedidos antigos sem composição não são recalculados. Adicionais e combos que exigem insumos próprios ainda precisam de fichas específicas. A composição prevista não constitui uma reserva de saldo.
+
+## Operação e homologação
+
+Consulte os [guias do restaurante](RESTAURANT_USER_GUIDE.md), [integrações](INTEGRATIONS.md), [ambientes](ENVIRONMENT.md), [testes](TEST_REPORT.md) e [verificações de produção](PRODUCTION_CHECKLIST.md).

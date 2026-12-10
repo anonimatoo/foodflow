@@ -183,6 +183,13 @@
       "when": 1796882839095,
       "tag": "0025_temas_cardapio",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796941981875,
+      "tag": "0026_contas_consumidor",
+      "breakpoints": true
     }
   ]
 }

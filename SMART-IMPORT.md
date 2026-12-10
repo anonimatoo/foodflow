@@ -13,3 +13,7 @@ Importação de URLs e integrações com APIs de terceiros seguem pendentes. O r
 A implantação de homologação desta revisão requer as migrações `0024_smart_import` e `0025_temas_cardapio`. A migração de importação aplica as permissões mínimas às novas operações quando o papel restrito de homologação já existe. A matriz versionada também cobre instalações novas. As migrações acrescentam histórico de lotes, retirada lógica de rascunhos e tema por estabelecimento. O CI aplica as migrações em banco descartável.
 
 O seletor no cadastro e na edição utiliza os bindings do Worker e a configuração local como alternativa no desenvolvimento. O envio pelo formulário adiciona as fotos à galeria e as seleciona no produto. Clique em salvar para persistir o vínculo. A validação do provedor remoto deve usar o Cloudinary Free já configurado e testar ao menos um telefone Android real.
+
+## Corrigir rascunhos durante a revisão
+
+Na prévia, abra **Corrigir produto** para ajustar nome, descrição, categoria ou preço. Use **Conferir correções** e revise duplicidades antes de confirmar. Quando o conteúdo mudou após a última conferência, o primeiro clique em importar retorna uma nova prévia. As opções e fotografias estruturadas já presentes no arquivo são preservadas, e os produtos entram como rascunhos.

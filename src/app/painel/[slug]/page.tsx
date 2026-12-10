@@ -11,6 +11,7 @@ import { storeOpen } from "@/lib/store-hours";
 import { formatPrice } from "@/lib/money";
 import { restaurantOverview } from "@/lib/restaurant-overview";
 import { workspaceAccess } from "./workspace-access";
+import { SetupGuide } from "./setup-guide";
 import { MenuThemeEditor } from "../../menu-theme-editor";
 import { CatalogCsvForm } from "../../catalog-csv-form";
 import { BudgetSettings } from "../../budget-settings";
@@ -30,27 +31,7 @@ export default async function RestaurantPanel({ params, searchParams }: {
   const owner = access.role === "owner";
   const base = `/painel/${slug}`;
   const section = canEdit ? secao ?? (mercadoPago ? "configuracoes" : undefined) : undefined;
-  if (section === "guia") {
-    const [products, settings, categories] = await Promise.all([
-      listProducts(access.tenant.id), restaurantSettings(access.tenant.id), listCategories(access.tenant.id),
-    ]);
-    const steps = [
-      { name: "Dados do restaurante", done: true },
-      { name: "Identidade visual", done: Boolean(settings?.logoUrl || settings?.bannerUrl), href: base + "?secao=configuracoes" },
-      { name: "Horários, entrega e retirada", done: Boolean(settings?.preparationMinutes && settings.serviceHours), href: base + "?secao=configuracoes" },
-      { name: "Primeira categoria", done: categories.length > 0, href: base + "?secao=catalogo" },
-      { name: "Primeiro produto", done: products.length > 0, href: base + "?secao=catalogo" },
-      { name: "Publicação e QR Code", done: products.some((product) => product.isActive), href: `/cardapio/${slug}` },
-    ];
-    const completed = steps.filter((step) => step.done).length;
-    return <><header className="workspace-page-heading"><h1>Guia de configuração</h1><p>{completed} de {steps.length} etapas concluídas</p></header>
-      <section className="panel setup-guide"><progress aria-label="Progresso da configuração" max={steps.length} value={completed} />
-        <ol>{steps.map((step) => <li key={step.name}><span>{step.done ? "Concluída" : "Pendente"}</span>
-          {step.href ? <Link href={step.href}>{step.name}</Link> : <strong>{step.name}</strong>}</li>)}</ol>
-        {owner && <Link href={base + "?secao=configuracoes"}>Configurar pagamentos sandbox</Link>}
-      </section>
-    </>;
-  }
+  if (section === "guia") return <SetupGuide slug={slug} tenantId={access.tenant.id} owner={owner} />;
   if (section === "importar") {
     const history = await listSmartBatches(access.tenant.id);
     return <><header className="workspace-page-heading module-intro import-intro"><Sparkles aria-hidden /><h1>Smart Import</h1>

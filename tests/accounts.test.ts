@@ -547,3 +547,32 @@ it("registra importação idempotente e retira apenas rascunhos intactos do pró
   expect(await withdrawSmartBatch(tenant, batch.batchId)).toEqual({ withdrawn: 1, kept: 1 });
   expect(await listProducts(tenant)).toMatchObject([{ name: "Salmão", priceCents: 123456, description: "Editado depois" }]);
 });
+
+it("vincula o pedido à conta no mesmo estabelecimento e conserva o pedido privado após exclusão", async () => {
+  const { createUnpaidOrder } = await import("../src/lib/orders");
+  const { consumers, consumerOrders, orders, tenantSettings, tenants } = await import("../src/lib/schema");
+  const { randomUUID } = await import("node:crypto");
+  const [shop, other] = await db().insert(tenants).values([
+    { slug: "contas-pedidos-integracao", tradeName: "Conta", legalName: "Conta", cnpj: "11222333000181" },
+    { slug: "contas-pedidos-outra", tradeName: "Outra", legalName: "Outra", cnpj: "11222333000181" },
+  ]).returning();
+  const email = "pedido-consumidor@example.test";
+  const [owner, stranger] = await db().insert(consumers).values([shop, other].map((tenant) => ({
+    tenantId: tenant.id, email, name: "Pessoa Teste", passwordHash: "hash-fixture", recoveryHash: "recovery-fixture",
+  }))).returning();
+  const [product] = await db().insert(products).values({ tenantId: shop.id, name: "Lanche", description: "", priceCents: 2400 }).returning();
+  await db().insert(tenantSettings).values({ tenantId: shop.id, preparationMinutes: 20 });
+  const input = {
+    key: randomUUID(), items: [{ productId: product.id, quantity: 1 }],
+    expectedSubtotalCents: 2400, expectedTotalCents: 2400,
+    guest: { customerName: "Pessoa Teste", email, phone: "11999999999", modality: "pickup", address: "", terms: "on" },
+  };
+  expect(await createUnpaidOrder(shop.id, input, "123", stranger.id)).toEqual({ error: "consumer_unavailable" });
+  const result = await createUnpaidOrder(shop.id, input, "123", owner.id);
+  expect(result.order?.consumerPrivate).toBe(true);
+  expect(await createUnpaidOrder(shop.id, input, "123")).toEqual({ error: "idempotency_conflict" });
+  expect((await db().select().from(consumerOrders).where(eq(consumerOrders.orderId, result.order!.id)))[0].consumerId).toBe(owner.id);
+  await db().delete(consumers).where(eq(consumers.id, owner.id));
+  expect(await db().select().from(consumerOrders).where(eq(consumerOrders.orderId, result.order!.id))).toEqual([]);
+  expect((await db().select().from(orders).where(eq(orders.id, result.order!.id)))[0].consumerPrivate).toBe(true);
+});
