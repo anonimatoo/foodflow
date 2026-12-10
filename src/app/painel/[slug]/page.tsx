@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExternalLink, PackageOpen } from "lucide-react";
-import { mayEditMenu, restaurantAccess } from "@/lib/access";
+import { ArrowUpRight, Clock, PackageOpen, ReceiptText, ShoppingBag, TriangleAlert, Wallet } from "lucide-react";
+import { mayEditMenu } from "@/lib/access";
 import { listCategories } from "@/lib/catalog";
-import { mayUseKitchen } from "@/lib/kitchen";
 import { listProducts, restaurantSettings } from "@/lib/menu";
 import { formatPrice } from "@/lib/money";
-import { requireUser } from "@/lib/session";
+import { restaurantOverview } from "@/lib/restaurant-overview";
+import { workspaceAccess } from "./workspace-access";
 import { CatalogCsvForm } from "../../catalog-csv-form";
 import { BudgetSettings } from "../../budget-settings";
 import { WhatsAppGuide } from "../../whatsapp-guide";
@@ -14,29 +14,94 @@ import { copyCatalogProduct } from "../../actions";
 import { MercadoPagoSettings } from "../../mercado-pago-settings";
 import { BrandingForm, CategoryForm, ProductForm, QuickProductForm, ServiceForm } from "../../forms";
 
-export default async function RestaurantPanel({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mercadoPago?: string }> }) {
+export default async function RestaurantPanel({ params, searchParams }: {
+  params: Promise<{ slug: string }>; searchParams: Promise<{ mercadoPago?: string; secao?: string }>;
+}) {
   const { slug } = await params;
-  const access = await restaurantAccess(await requireUser(), slug);
+  const access = await workspaceAccess(slug);
   if (!access) notFound();
-
-  const [products, settings, categories] = await Promise.all([listProducts(access.tenant.id), restaurantSettings(access.tenant.id), listCategories(access.tenant.id)]);
+  const { secao, mercadoPago } = await searchParams;
   const canEdit = mayEditMenu(access.role);
+  const owner = access.role === "owner";
+  const base = `/painel/${slug}`;
+  const section = canEdit ? secao ?? (mercadoPago ? "configuracoes" : undefined) : undefined;
+  if (section === "guia") {
+    const [products, settings, categories] = await Promise.all([
+      listProducts(access.tenant.id), restaurantSettings(access.tenant.id), listCategories(access.tenant.id),
+    ]);
+    const steps = [
+      { name: "Dados do restaurante", done: true },
+      { name: "Identidade visual", done: Boolean(settings?.logoUrl || settings?.bannerUrl), href: base + "?secao=configuracoes" },
+      { name: "Horários, entrega e retirada", done: Boolean(settings?.preparationMinutes && settings.serviceHours), href: base + "?secao=configuracoes" },
+      { name: "Primeira categoria", done: categories.length > 0, href: base + "?secao=catalogo" },
+      { name: "Primeiro produto", done: products.length > 0, href: base + "?secao=catalogo" },
+      { name: "Publicação e QR Code", done: products.some((product) => product.isActive), href: `/cardapio/${slug}` },
+    ];
+    const completed = steps.filter((step) => step.done).length;
+    return <><header className="workspace-page-heading"><h1>Guia de configuração</h1><p>{completed} de {steps.length} etapas concluídas</p></header>
+      <section className="panel setup-guide"><progress aria-label="Progresso da configuração" max={steps.length} value={completed} />
+        <ol>{steps.map((step) => <li key={step.name}><span>{step.done ? "Concluída" : "Pendente"}</span>
+          {step.href ? <Link href={step.href}>{step.name}</Link> : <strong>{step.name}</strong>}</li>)}</ol>
+        {owner && <Link href={base + "?secao=configuracoes"}>Configurar pagamentos sandbox</Link>}
+      </section>
+    </>;
+  }
+  if (section === "configuracoes") {
+    const settings = await restaurantSettings(access.tenant.id);
+    return <><header className="workspace-page-heading"><h1>Configurações</h1></header>
+      <section className="panel branding-panel"><h2>Identidade visual e contato</h2><BrandingForm slug={slug} settings={settings} /></section>
+      <section className="panel branding-panel"><h2>Horários e entrega</h2><ServiceForm slug={slug} settings={settings} /></section>
+      <WhatsAppGuide slug={slug} />
+      {owner && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
+      {owner && <MercadoPagoSettings slug={slug} tenantId={access.tenant.id} result={mercadoPago} />}
+    </>;
+  }
+  if (section !== "catalogo") {
+    const overview = canEdit ? await restaurantOverview(access.tenant.id) : null;
+    const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", timeZone: "America/Sao_Paulo" }).format(new Date());
+    return <>
+      <header className="workspace-page-heading overview-heading">
+        <div><p>{date}</p><h1>{access.tenant.tradeName}</h1></div>
+        <Link className="button secondary" href={`/cardapio/${slug}`}>Ver cardápio <ArrowUpRight size={17} aria-hidden /></Link>
+      </header>
+      {overview ? <>
+        <section aria-label="Resumo da operação" className="overview-metrics">
+          <article className="overview-metric overview-metric-primary"><Wallet size={21} aria-hidden /><p>Confirmado hoje</p><strong>{formatPrice(overview.today)}</strong><small>{overview.paidToday} pedidos pagos hoje</small></article>
+          <article className="overview-metric"><ShoppingBag size={21} aria-hidden /><p>Pedidos registrados</p><strong>{overview.orderCount}</strong><small>Desde o início da operação</small></article>
+          <article className="overview-metric"><ReceiptText size={21} aria-hidden /><p>Ticket médio hoje</p><strong>{overview.paidToday ? formatPrice(Math.round(overview.today / overview.paidToday)) : "—"}</strong><small>Sobre pedidos pagos hoje</small></article>
+          <article className="overview-metric"><Clock size={21} aria-hidden /><p>Em preparação</p><strong>{overview.preparing}</strong><small>Pedidos na cozinha</small></article>
+        </section>
+        <div className="overview-panels">
+          <section className="panel overview-finance"><h2>Faturamento e pagamentos</h2><p>Pagamentos aprovados por data de confirmação, em São Paulo.</p>
+            <dl><div><dt>Semana atual</dt><dd>{formatPrice(overview.week)}</dd></div><div><dt>Semana anterior completa</dt><dd>{formatPrice(overview.previousWeek)}</dd></div>
+              <div><dt>Mês atual</dt><dd>{formatPrice(overview.month)}</dd></div><div><dt>Pagamentos pendentes</dt><dd>{formatPrice(overview.pending)}</dd></div></dl>
+          </section>
+          <section className="panel overview-alerts"><TriangleAlert size={23} aria-hidden /><h2>Estoque crítico</h2>
+            {overview.critical.length ? <ul>{overview.critical.map((ingredient) => <li key={ingredient.id}>{ingredient.name}</li>)}</ul>
+              : <p>Nenhum ingrediente abaixo do estoque mínimo.</p>}
+            <Link href={base + "/estoque"}>Gerenciar estoque <ArrowUpRight size={16} aria-hidden /></Link>
+          </section>
+        </div>
+        <div className="overview-panels">
+          <section className="panel overview-finance"><h2>Mais vendidos no mês</h2>
+            {overview.popular.length ? <dl>{overview.popular.map((product) =>
+              <div key={product.id}><dt>{product.name}</dt><dd>{product.quantity} un.</dd></div>)}</dl>
+              : <p>As vendas confirmadas deste mês aparecem aqui.</p>}
+          </section>
+          <section className="panel overview-finance"><h2>Ingredientes no mês</h2>
+            <dl><div><dt>Compras registradas</dt><dd>{formatPrice(overview.purchases)}</dd></div>
+              <div><dt>Registros de desperdício</dt><dd>{overview.wastes}</dd></div></dl>
+          </section>
+        </div>
+        <section className="overview-guide panel"><div><h2>Configuração do restaurante</h2><p>Organize a identidade, os horários e o primeiro cardápio.</p></div>
+          <Link className="button secondary" href={base + "?secao=guia"}>Acompanhar configuração</Link></section>
+      </> : <section className="panel"><h2>Visão geral</h2><p>Abra os módulos disponíveis para sua função pelo menu.</p></section>}
+    </>;
+  }
+
+  const [products, categories] = await Promise.all([listProducts(access.tenant.id), listCategories(access.tenant.id)]);
   return <>
-    <section className="heading restaurant-heading">
-      <div><Link href="/painel">Meus restaurantes</Link><h1>{access.tenant.tradeName}</h1></div>
-      <div className="actions">
-        {mayUseKitchen(access.role) && <Link className="button secondary" href={`/painel/${slug}/cozinha`}>Painel da cozinha</Link>}
-        {canEdit && <Link className="button secondary" href={`/painel/${slug}/previa`}>Prévia do catálogo</Link>}
-        {canEdit && <Link className="button secondary" href={`/painel/${slug}/rentabilidade`}>Rentabilidade</Link>}
-        {canEdit && <Link className="button secondary" href={`/painel/${slug}/estoque`}>Estoque e fichas</Link>}
-        {access.role === "owner" && <Link className="button secondary" href={`/painel/${slug}/equipe`}>Equipe</Link>}
-        {access.role === "owner" && <Link className="button secondary" href={`/painel/${slug}/impressao`}>Impressão</Link>}
-        {access.role === "owner" && <Link className="button secondary" href={`/painel/${slug}/pagamentos`}>Pagamentos de teste</Link>}
-        {access.role === "owner" && <Link className="button secondary" href={`/painel/${slug}/planos`}>Planos e configurações</Link>}
-        {canEdit && <Link className="button secondary" href={`/painel/${slug}/imagens`}>Galeria de imagens</Link>}
-        <Link className="button secondary" href={`/cardapio/${slug}`}>Ver cardápio <ExternalLink size={16} aria-hidden /></Link>
-      </div>
-    </section>
+    <header className="workspace-page-heading"><h1>Produtos e categorias</h1><p>Organize o catálogo e prepare novos produtos para o cardápio.</p></header>
     <div className="panel-grid">
       <section className="panel"><h2>Produtos</h2>
         {products.length ? <ul className="product-list">{products.map((product) =>
@@ -58,10 +123,5 @@ export default async function RestaurantPanel({ params, searchParams }: { params
       <CatalogCsvForm slug={slug} />
     </section>}
     {canEdit && <section className="panel branding-panel"><h2>Categorias</h2><CategoryForm slug={slug} categories={categories} /></section>}
-    {mayEditMenu(access.role) && <section className="panel branding-panel"><h2>Identidade visual e contato</h2><BrandingForm slug={slug} settings={settings} /></section>}
-    {canEdit && <section className="panel branding-panel"><h2>Horários e entrega</h2><ServiceForm slug={slug} settings={settings} /></section>}
-    {canEdit && <WhatsAppGuide slug={slug} />}
-    {access.role === "owner" && <BudgetSettings slug={slug} tenantId={access.tenant.id} />}
-    {access.role === "owner" && <MercadoPagoSettings slug={slug} tenantId={access.tenant.id} result={(await searchParams).mercadoPago} />}
   </>;
 }

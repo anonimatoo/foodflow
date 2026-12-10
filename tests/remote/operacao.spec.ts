@@ -78,6 +78,8 @@ test("catálogo, responsividade e checkout sem pagamento", async ({ page, browse
     await restaurant(page, slug);
     await otherContext.newPage();
     await test.step("catálogo, responsividade e cotação de checkout", async () => {
+      const catalog = page.getByRole("link", { name: "Produtos e categorias" });
+      if (await catalog.isVisible()) await catalog.click();
       await page.getByLabel("Nome da categoria").fill("Categoria HML");
       await page.getByRole("button", { name: "Criar categoria" }).click();
       await expect(page.getByRole("option", { name: "Categoria HML", exact: true }).first()).toHaveCount(1);
@@ -146,6 +148,8 @@ test("estoque, CSV, ficha e custos", async ({ page }) => {
   console.log(`Restaurante fictício: ${slug}.`);
   observeMutations(page);
   await restaurant(page, slug);
+  const catalog = page.getByRole("link", { name: "Produtos e categorias" });
+  if (await catalog.isVisible()) await catalog.click();
   await createProduct(page);
   await page.getByRole("button", { name: "Cadastrar produto" }).click();
   await expect(page.getByText("Editar Produto HML", { exact: true })).toBeVisible();

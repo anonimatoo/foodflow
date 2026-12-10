@@ -18,15 +18,18 @@ async function register(page: Page, slug: string, name: string) {
 
 test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", async ({ page, browser }) => {
   await register(page, "bistro-verde", "Bistrô Verde");
+  await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByLabel("Nome", { exact: true }).fill("Hambúrguer artesanal");
   await page.getByLabel("Descrição").fill("Pão brioche e queijo");
   await page.getByLabel("Preço em reais").fill("32,90");
   await page.getByRole("button", { name: "Cadastrar produto" }).click();
   await expect(page.getByText("Produto cadastrado.", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Configurações", exact: true }).click();
   await page.getByLabel("WhatsApp público").fill("+55 (11) 98765-4321");
   await page.getByRole("button", { name: "Salvar identidade visual" }).click();
   await expect(page.getByText("Identidade visual salva.", { exact: true })).toBeVisible();
   await expect(page.getByText("A configuração do sandbox está pendente.")).toBeVisible();
+  await page.getByRole("link", { name: "Visão geral" }).click();
   await page.getByRole("link", { name: "Ver cardápio" }).click();
   await expect(page.getByRole("heading", { name: "Hambúrguer artesanal" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Falar pelo WhatsApp" })).toHaveAttribute("href", "https://wa.me/5511987654321");
@@ -88,6 +91,7 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
 
 test("gerencia catálogo, revisa CSV, personaliza produto e abre o QR público", async ({ page }) => {
   await register(page, "bistro-catalogo", "Bistrô Catálogo");
+  await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByLabel("Nome da categoria").fill("Pizzas");
   await page.getByRole("button", { name: "Criar categoria" }).click();
   await expect(page.getByText("Categoria criada.")).toBeVisible();
@@ -187,6 +191,7 @@ function textMenuPdf() {
 
 test("extrai texto de PDF no navegador, revisa preços e importa apenas rascunho", async ({ page }) => {
   await register(page, "bistro-pdf", "Bistrô PDF");
+  await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByText("Extrair cardápio de PDF", { exact: true }).click();
   await page.getByLabel("PDF com texto selecionável").setInputFiles({
     name: "menu.pdf", mimeType: "application/pdf", buffer: textMenuPdf(),
@@ -276,6 +281,7 @@ test("registra e revoga agente local de impressão", async ({ page }) => {
 
 test("registra ingrediente e compra e usa a ficha no simulador", async ({ page }) => {
   await register(page, "bistro-ficha", "Bistrô Ficha");
+  await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByLabel("Nome", { exact: true }).fill("Café coado");
   await page.getByLabel("Preço em reais").fill("8,50");
   await page.getByRole("button", { name: "Cadastrar produto" }).click();
@@ -304,4 +310,49 @@ test("registra ingrediente e compra e usa a ficha no simulador", async ({ page }
   await expect(page.getByLabel("Custo total da receita")).toHaveValue("3,00");
   await expect(page.getByLabel("Porções por receita")).toHaveValue("2");
   await expect(page.getByLabel("Preço de venda")).toHaveValue("8,50");
+});
+
+test("painel premium adapta a navegação e as métricas a nove larguras", async ({ page }) => {
+  await register(page, "cozinha-aurora", "Cozinha Aurora");
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    const tenant = (await client.query("select id from tenants where slug = $1", ["cozinha-aurora"])).rows[0].id;
+    const paidOrder = randomUUID();
+    const product = (await client.query(
+      "insert into products (tenant_id, name, price_cents) values ($1, 'Risoto de cogumelos', 6200) returning id", [tenant],
+    )).rows[0].id;
+    await client.query(`insert into orders (id, tenant_id, number, idempotency_key, request_hash, subtotal_cents,
+      total_cents, financial_status, operational_status, expires_at) values
+      ($1, $2, 1, $3, 'painel-local', 12400, 12400, 'approved', 'preparing', now() + interval '1 hour'),
+      ($4, $2, 2, $5, 'painel-local', 6850, 6850, 'awaiting_payment', 'awaiting_payment', now() + interval '1 hour')`,
+    [paidOrder, tenant, randomUUID(), randomUUID(), randomUUID()]);
+    await client.query("insert into order_payments (tenant_id, order_id, seller_id, confirmed_at) values ($1, $2, 'fixture', now())", [tenant, paidOrder]);
+    await client.query(`insert into order_items (tenant_id, order_id, product_id, product_name, unit_price_cents, quantity)
+      values ($1, $2, $3, 'Risoto de cogumelos', 6200, 2)`, [tenant, paidOrder, product]);
+    await client.query("insert into ingredients (tenant_id, name, unit, balance, minimum) values ($1, 'Cogumelos frescos', 'g', 400, 500)", [tenant]);
+  } finally {
+    await client.end();
+  }
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Cozinha Aurora" })).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "Confirmado hoje" })).toContainText("124,00");
+  await expect(page.getByText("Pagamentos pendentes").locator("..")).toContainText("68,50");
+  await expect(page.getByText("Cogumelos frescos")).toBeVisible();
+  await expect(page.getByText("Risoto de cogumelos")).toBeVisible();
+  const images = process.env.FOODFLOW_SCREENSHOT_DIR;
+  for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: width < 860 ? 844 : 1000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `largura ${width}`).toBeLessThanOrEqual(width);
+    if (images && (width === 390 || width === 1440)) await page.screenshot({ path: `${images}/painel-${width}.png` });
+  }
+  await page.getByRole("button", { name: "Recolher menu" }).click();
+  await expect(page.getByRole("button", { name: "Expandir menu" })).toBeVisible();
+  await page.getByRole("button", { name: "Expandir menu" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Mais", exact: true }).click();
+  await page.getByRole("button", { name: "Alternar tema" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-panel-theme", "dark");
+  await page.getByRole("link", { name: "Guia de configuração" }).click();
+  await expect(page.getByRole("progressbar", { name: "Progresso da configuração" })).toHaveAttribute("value", "3");
 });

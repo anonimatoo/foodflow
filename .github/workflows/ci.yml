@@ -25,6 +25,14 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          FOODFLOW_SCREENSHOT_DIR: ${{ runner.temp }}/foodflow-interface
+      - name: Publicar capturas da interface de teste
+        uses: actions/upload-artifact@v6
+        with:
+          name: foodflow-interface
+          path: ${{ runner.temp }}/foodflow-interface/
+          retention-days: 7
       - run: npm run build
       - run: npm run build:worker
       - run: npm run test:worker

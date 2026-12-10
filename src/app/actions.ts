@@ -1,5 +1,6 @@
 "use server";
 
+import { promotionPickerIso } from "@/lib/store-hours";
 import { auditMutation } from "@/lib/operation-audit";
 
 import { revalidatePath } from "next/cache";
@@ -70,8 +71,10 @@ export async function updateCatalogProduct(slug: string, productId: string | nul
   return auditMutation("catalog.product", async (advance) => {
     const tenantId = await editableTenant(slug);
     if (productId && !z.uuid().safeParse(productId).success) notFound();
+    const fields = Object.fromEntries(form);
     const input = catalogProductInput.safeParse({
-      ...Object.fromEntries(form), isActive: form.has("isActive"), featured: form.has("featured"),
+      ...fields, isActive: form.has("isActive"), featured: form.has("featured"),
+      promoStartsAt: promotionPickerIso(fields.promoStartsAt), promoEndsAt: promotionPickerIso(fields.promoEndsAt),
     });
     if (!input.success) return { error: "Revise os dados, o valor e o período da promoção." };
     advance("persistência");

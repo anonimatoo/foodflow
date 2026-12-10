@@ -1,7 +1,7 @@
 "use client";
 
 import type { menuCategories, products } from "@/lib/schema";
-import { weekdays } from "@/lib/store-hours";
+import { promotionPickerValue, weekdays } from "@/lib/store-hours";
 import { useActionState } from "react";
 import { addCategory, login, register, registerTeamAccount, saveBranding, saveQuickProduct, saveService, updateCatalogProduct } from "./actions";
 
@@ -58,8 +58,8 @@ export function ProductForm({ slug, categories, product }: { slug: string; categ
     <label className="check-label"><input name="featured" type="checkbox" defaultChecked={product?.featured} /> Destacar no cardápio</label>
     <fieldset className="promotion-fields"><legend>Promoção agendada</legend>
       <label>Preço promocional<input name="promotionalPrice" inputMode="decimal" defaultValue={priceValue(product?.promotionalPriceCents)} /></label>
-      <label>Início com fuso<input name="promoStartsAt" placeholder="2026-12-20T18:00:00-03:00" defaultValue={product?.promoStartsAt?.toISOString()} /></label>
-      <label>Fim com fuso<input name="promoEndsAt" placeholder="2026-12-20T23:59:00-03:00" defaultValue={product?.promoEndsAt?.toISOString()} /></label>
+      <label>Início (horário de São Paulo)<input type="datetime-local" step="1" name="promoStartsAt" defaultValue={promotionPickerValue(product?.promoStartsAt)} /></label>
+      <label>Fim (horário de São Paulo)<input type="datetime-local" step="1" name="promoEndsAt" defaultValue={promotionPickerValue(product?.promoEndsAt)} /></label>
     </fieldset>
     {state.error && <p className="error" role="alert">{state.error}</p>}
     {state.message && <p role="status">{state.message}</p>}
