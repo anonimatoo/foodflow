@@ -7,7 +7,7 @@ const password = "senha-local-de-teste";
 
 async function capture(page: Page, name: string) {
   const directory = process.env.FOODFLOW_SCREENSHOT_DIR;
-  if (directory) await page.screenshot({ path: `${directory}/${name}.png` });
+  if (directory) await page.screenshot({ path: `${directory}/${name}.png`, caret: "initial", animations: "disabled" });
 }
 
 async function register(page: Page, slug: string, name: string) {
@@ -17,7 +17,7 @@ async function register(page: Page, slug: string, name: string) {
   await page.getByLabel("CNPJ").fill("11.222.333/0001-81");
   await page.getByLabel("Endereço do cardápio").fill(slug);
   await page.getByLabel("E-mail").fill(`${slug}@example.test`);
-  await page.getByLabel("Senha").fill(password);
+  await page.locator("input[name=password]").fill(password);
   await page.getByRole("button", { name: "Cadastrar restaurante" }).click();
   await expect(page).toHaveURL(`/painel/${slug}`);
 }
@@ -93,7 +93,7 @@ test("cadastro, cardápio responsivo, sessão e bloqueio entre restaurantes", as
   await page.goto("/painel/bistro-verde");
   await expect(page).toHaveURL("/entrar");
   await page.getByLabel("E-mail").fill("bistro-verde@example.test");
-  await page.getByLabel("Senha").fill(password);
+  await page.locator("input[name=password]").fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("link", { name: "Bistrô Verde" })).toBeVisible();
 });
@@ -153,11 +153,12 @@ test("proprietário concede e revoga acesso de cozinha sem expor a equipe", asyn
     await register(page, "bistro-equipe", "Bistrô Equipe");
     await employee.goto("/cadastro/equipe");
     await employee.getByLabel("E-mail").fill("bistro-colega@example.test");
-    await employee.getByLabel("Senha").fill(password);
+    await employee.locator("input[name=password]").fill(password);
     await employee.getByRole("button", { name: "Criar conta de equipe" }).click();
     await expect(employee).toHaveURL("/painel");
     await expect(employee.getByText("Sua conta ainda não possui restaurantes vinculados.")).toBeVisible();
     await page.getByRole("link", { name: "Equipe", exact: true }).click();
+    await employee.getByText("Entrar em uma equipe", { exact: true }).click();
     const code = await employee.getByLabel("Código para entrar em uma equipe").inputValue();
     await page.getByLabel("Código da conta").fill(code);
     await page.getByLabel("Função").selectOption("kitchen");
@@ -581,4 +582,106 @@ test("abre atalhos premium e simula o WhatsApp sem enviar mensagens", async ({ p
   await expect(page.getByRole("heading", { name: "Smart Import" })).toBeVisible();
   await page.getByRole("navigation", { name: "Módulos" }).getByRole("link", { name: "Theme Studio" }).click();
   await expect(page.getByRole("heading", { name: "Theme Studio" })).toBeVisible();
+});
+
+test("valida e captura as 12 interfaces Ultimate em desktop e mobile", async ({ page }) => {
+  test.setTimeout(90_000);
+  const slug = "cantina-demonstracao";
+  const restaurant = "Cantina Demonstração";
+  const base = `/painel/${slug}`;
+  async function evidence(path: string, file: string, heading: string) {
+    for (const [mode, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(path);
+      await expect(page.getByRole("heading", { name: heading, exact: true }).first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${file} ${mode}`).toBeLessThanOrEqual(width);
+      await capture(page, `${file}-${mode}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+
+  await evidence("/", "01-landing", "Seu restaurante vendendo mais. Sua operação trabalhando melhor.");
+  await page.getByRole("link", { name: "Ver demonstração" }).click();
+  await page.getByText("Lanches", { exact: true }).click();
+  await expect(page.getByText("Hambúrguer artesanal · Pão brioche, queijo e salada.")).toBeVisible();
+  await evidence("/entrar", "02-autenticacao", "Entrar");
+  await page.getByRole("button", { name: "Mostrar senha" }).click();
+  await expect(page.getByLabel("Senha", { exact: true })).toHaveAttribute("type", "text");
+  await evidence("/cadastro", "02-cadastro-estabelecimento", "Cadastre seu restaurante");
+
+  await register(page, slug, restaurant);
+  await page.goto(base + "/catalogo/novo");
+  await page.getByRole("button", { name: "Cadastrar produto" }).click();
+  await expect(page.getByLabel("Nome", { exact: true })).toBeFocused();
+  await page.getByLabel("Nome", { exact: true }).fill("Hambúrguer Demonstração");
+  await page.getByRole("button", { name: "Fotografias", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Fotos do produto" })).toBeVisible();
+  await page.getByRole("button", { name: "Geral", exact: true }).click();
+  await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("Hambúrguer Demonstração");
+  await page.getByRole("button", { name: "Cadastrar produto" }).click();
+  await expect(page.getByLabel("Preço em reais")).toBeFocused();
+  await page.getByLabel("Preço em reais").fill("29,90");
+  await page.getByRole("button", { name: "Cadastrar produto" }).click();
+  await expect(page.getByRole("status")).toContainText("Produto cadastrado");
+
+  const connection = new Client({ connectionString: process.env.DATABASE_URL });
+  await connection.connect();
+  try {
+    const tenant = (await connection.query("select id from tenants where slug = $1", [slug])).rows[0].id;
+    await connection.query("update products set image_url = $1 where tenant_id = $2", ["/premium-kitchen.webp", tenant]);
+    await connection.query("insert into tenant_settings (tenant_id, banner_url) values ($1, $2)", [tenant, "/premium-kitchen.webp"]);
+    const order = await connection.query(`insert into orders (tenant_id, number, idempotency_key, request_hash,
+      subtotal_cents, total_cents, financial_status, operational_status, expires_at)
+      values ($1, 1, $2, 'fixture-ultimate', 2990, 2990, 'approved', 'confirmed', now() + interval '1 hour') returning id`, [tenant, randomUUID()]);
+    await connection.query("insert into order_payments (tenant_id, order_id, seller_id, confirmed_at) values ($1, $2, 'fixture', now())", [tenant, order.rows[0].id]);
+    await connection.query(`insert into order_items (tenant_id, order_id, product_id, product_name, unit_price_cents, quantity)
+      select tenant_id, $2, id, name, price_cents, 1 from products where tenant_id = $1`, [tenant, order.rows[0].id]);
+  } finally { await connection.end(); }
+
+  await page.goto("/painel");
+  await page.getByRole("link", { name: "Novo restaurante" }).click();
+  await page.getByLabel("Nome fantasia").fill("Segunda Unidade Demonstração");
+  await page.getByLabel("Razão social").fill("Segunda Unidade Demonstração Ltda");
+  await page.getByLabel("CNPJ").fill("11.222.333/0001-81");
+  await page.getByLabel("Endereço do cardápio").fill("segunda-unidade-demo");
+  await page.getByRole("button", { name: "Cadastrar unidade" }).click();
+  await expect(page).toHaveURL("/painel/segunda-unidade-demo");
+  await evidence("/painel", "03-business-hub", "Meus restaurantes");
+  await expect(page.getByRole("link", { name: restaurant })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Segunda Unidade Demonstração" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Buscar restaurante" }).fill("restaurante inexistente");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await expect(page.getByText("Nenhum restaurante corresponde à busca.")).toBeVisible();
+  await evidence(base, "04-dashboard", restaurant);
+  await evidence(base + "/catalogo", "05-catalogo", "Catálogo de produtos");
+  await page.getByRole("searchbox", { name: "Buscar produto" }).fill("demonstr");
+  await expect(page.getByRole("heading", { name: "Hambúrguer Demonstração" })).toBeVisible();
+  const editor = await page.getByRole("link", { name: "Editar Hambúrguer Demonstração" }).getAttribute("href");
+  expect(editor).toBeTruthy();
+  await evidence(editor!, "06-editor-produto", "Editar Hambúrguer Demonstração");
+  await evidence(base + "?secao=importar", "07-smart-import", "Smart Import");
+  await page.getByRole("button", { name: "Excel Planilhas XLSX" }).click();
+  await expect(page.getByLabel("Arquivo XLSX")).toBeVisible();
+  await evidence(base + "?secao=tema", "08-theme-studio", "Theme Studio");
+  await expect(page.getByRole("heading", { name: "Hambúrguer Demonstração" })).toBeVisible();
+  await evidence(base + "?secao=whatsapp", "09-whatsapp-robo", "Central WhatsApp");
+  await page.getByRole("button", { name: "Consultar pedido", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText(restaurant);
+  await evidence(base + "/pagamentos", "10-mercado-pago", "Pagamentos de teste");
+  await expect(page.getByText("Nenhuma conta de teste conectada.")).toBeVisible();
+  await evidence(base + "/pedidos", "11-pedidos-cozinha", "Pedidos");
+  await page.getByLabel("Etapa", { exact: true }).selectOption({ label: "Confirmados" });
+  await page.getByRole("button", { name: "Filtrar pedidos" }).click();
+  await page.getByText("Itens do pedido", { exact: true }).click();
+  await expect(page.getByText("1 × Hambúrguer Demonstração")).toBeVisible();
+  await evidence(`/cardapio/${slug}`, "12-cardapio-publico", restaurant);
+  await page.getByRole("button", { name: "Adicionar uma unidade de Hambúrguer Demonstração" }).click();
+  await page.getByRole("link", { name: /Ver carrinho/ }).click();
+  await capture(page, "checkout-ultimate");
+  await page.goto(base + "/estoque");
+  await capture(page, "estoque-ultimate");
+  await page.goto(base + "?secao=configuracoes");
+  await capture(page, "configuracoes-ultimate");
+  await page.goto(base + "/imagens");
+  await capture(page, "midia-ultimate");
 });
