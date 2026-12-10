@@ -234,7 +234,7 @@ export const catalogImportBatches = pgTable("catalog_import_batches", {
   tenantId: uuid().notNull().references(() => tenants.id, { onDelete: "cascade" }),
   actorId: uuid().notNull().references(() => users.id),
   digest: text().notNull(),
-  source: text().$type<"csv" | "json" | "xlsx" | "pdf">().notNull(),
+  source: text().$type<"csv" | "json" | "xlsx" | "pdf" | "photo" | "text">().notNull(),
   snapshots: jsonb().$type<{ id: string; row: Record<string, unknown> }[]>().notNull(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   withdrawnAt: timestamp({ withTimezone: true }),

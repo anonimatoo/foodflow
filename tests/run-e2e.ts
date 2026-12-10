@@ -29,7 +29,7 @@ async function waitForNext(server: ChildProcess) {
 
 try {
   await waitForNext(next);
-  const runner = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test"], { env, stdio: "inherit" });
+  const runner = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...process.argv.slice(2)], { env, stdio: "inherit" });
   const [code] = await once(runner, "exit");
   process.exitCode = code ?? 1;
 } finally {

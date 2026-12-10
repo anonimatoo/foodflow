@@ -34,6 +34,7 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
   id: string; source: string; count: number; createdAt: Date; withdrawnAt: Date | null;
 }[] }) {
   const [selected, setSelected] = useState<File | null>(null);
+  const [extractedSource, setExtractedSource] = useState<"pdf" | "photo" | "text">("text");
   const [source, setSource] = useState<Source>("csv");
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
@@ -43,7 +44,7 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
     <form className="form smart-import" action={(data) => {
       if (data.get("intent") === "preview") setReady(true);
       if (selected) data.set("csv", selected);
-      data.set("source", source);
+      data.set("source", source === "pdf" ? extractedSource : source);
       action(data);
     }}>
       <fieldset disabled={reading || pending} className="promotion-fields">
@@ -51,7 +52,7 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
         <label>Formato<select value={source} onChange={(event) => {
           setSource(event.currentTarget.value as Source); setSelected(null); setError(""); setReady(false);
         }}><option value="csv">CSV do FoodFlow</option><option value="xlsx">Planilha XLSX</option>
-          <option value="json">JSON estruturado</option><option value="pdf">PDF com texto ou texto copiado</option></select></label>
+          <option value="json">JSON estruturado</option><option value="pdf">PDF, imagem ou texto copiado</option></select></label>
         {source !== "pdf" && <label>Arquivo {source.toUpperCase()}<input key={source} type="file" accept={accepts[source]} onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           setSelected(null); setError(""); setReady(false);
@@ -62,7 +63,7 @@ export function CatalogCsvForm({ slug, history = [] }: { slug: string; history?:
           catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler o XLSX."); }
           finally { setReading(false); }
         }} /></label>}
-        {source === "pdf" && <PdfCatalogInput onReviewed={(file) => { setSelected(file); setReady(false); }} />}
+        {source === "pdf" && <PdfCatalogInput onReviewed={(file, provenance) => { setSelected(file); setExtractedSource(provenance); setReady(false); }} />}
       </fieldset>
       {reading && <p role="status">Preparando a primeira aba no navegador…</p>}
       {error && <p className="error" role="alert">{error}</p>}

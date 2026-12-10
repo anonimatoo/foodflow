@@ -25,13 +25,51 @@ export function normalizeImportPrice(value: string | number) {
   return /^\d{1,3}(\.\d{3})+,\d{2}$/.test(cleaned) ? cleaned.replaceAll(".", "") : cleaned;
 }
 
+function schemaMenuRows(input: unknown) {
+  const record = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  const asArray = (value: unknown) => Array.isArray(value) ? value : value == null ? [] : [value];
+  const isType = (entry: Record<string, unknown>, type: string) => asArray(entry["@type"]).some((candidate) =>
+    candidate === type || candidate === "https://schema.org/" + type || candidate === "http://schema.org/" + type,
+  );
+  const root = record(input);
+  if (!root) return;
+  const menus = [root, ...asArray(root["@graph"]).map(record)].filter(
+    (entry): entry is Record<string, unknown> => Boolean(entry && isType(entry, "Menu")),
+  );
+  const rows: Record<string, unknown>[] = [];
+  function visit(value: unknown, category: unknown, depth: number) {
+    if (depth > 8 || rows.length > 200) return;
+    for (const child of asArray(value)) {
+      const entry = record(child);
+      if (!entry) continue;
+      if (isType(entry, "MenuItem")) {
+        const [offer] = asArray(entry.offers);
+        const price = record(offer);
+        rows.push({
+          nome: entry.name, preco: price?.priceCurrency === "BRL" && asArray(entry.offers).length === 1 ? price.price : undefined,
+          categoria: category, descricao: typeof entry.description === "string" ? entry.description : undefined,
+          imagem: typeof entry.image === "string" ? entry.image : undefined,
+        });
+        if (rows.length > 200) return;
+      } else if (isType(entry, "Menu") || isType(entry, "MenuSection")) {
+        const label = isType(entry, "MenuSection") ? entry.name : category;
+        visit(entry.hasMenuItem, label, depth + 1);
+        visit(entry.hasMenuSection, label, depth + 1);
+      }
+    }
+  }
+  visit(menus, undefined, 0);
+  return rows;
+}
+
 export function readSmartCatalog(input: string, source: ImportSource): { values: ImportProduct[] } | { error: string } {
-  if (source === "csv" || source === "pdf") {
+  if (["csv", "pdf", "photo", "text"].includes(source)) {
     const result = inspectCatalogCsv(input);
     return result.values ? { values: result.values } : { error: result.error };
   }
   let raw: unknown;
   try { raw = JSON.parse(input.replace(/^\uFEFF/, "")); } catch { return { error: "O arquivo estruturado está malformado." }; }
+  if (source === "json" && !Array.isArray(raw)) raw = schemaMenuRows(raw);
   if (!Array.isArray(raw) || !raw.length || raw.length > 200) return { error: "Inclua de 1 a 200 produtos." };
   const values: ImportProduct[] = [];
   for (const [index, row] of raw.entries()) {

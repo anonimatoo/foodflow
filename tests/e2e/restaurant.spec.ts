@@ -178,6 +178,10 @@ function textMenuPdf() {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
   ];
+  return assemblePdf(objects);
+}
+
+function assemblePdf(objects: string[]) {
   let doc = "%PDF-1.4\n";
   const offsets = objects.map((body, index) => {
     const offset = doc.length;
@@ -194,7 +198,7 @@ test("extrai texto de PDF no navegador, revisa preços e importa apenas rascunho
   await register(page, "bistro-pdf", "Bistrô PDF");
   await page.getByRole("link", { name: "Produtos e categorias" }).click();
   await page.getByLabel("Formato").selectOption("pdf");
-  await page.getByText("Extrair cardápio de PDF", { exact: true }).click();
+  await page.getByText("Extrair texto de PDF ou imagem", { exact: true }).click();
   await page.getByLabel("PDF com texto selecionável").setInputFiles({
     name: "menu.pdf", mimeType: "application/pdf", buffer: textMenuPdf(),
   });
@@ -481,7 +485,7 @@ test("persiste tema por restaurante e exibe seletor de fotos no formulário mobi
   await register(page, "bistro-tema", "Bistrô Tema");
   await page.getByRole("link", { name: "Configurações", exact: true }).click();
   await page.getByLabel("Tema inicial").selectOption({ label: "Gourmet Luxo" });
-  await page.getByLabel("Exibição", { exact: true }).selectOption("list");
+  await page.getByRole("combobox", { name: "Exibição", exact: true }).selectOption("list");
   if (process.env.FOODFLOW_SCREENSHOT_DIR) {
     await page.locator(".theme-editor-grid").screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/editor-tema.png` });
   }
@@ -497,4 +501,52 @@ test("persiste tema por restaurante e exibe seletor de fotos no formulário mobi
   if (process.env.FOODFLOW_SCREENSHOT_DIR) {
     await page.getByRole("group", { name: "Fotos do produto" }).screenshot({ path: `${process.env.FOODFLOW_SCREENSHOT_DIR}/seletor-mobile.png` });
   }
+});
+
+test("reconhece o texto de uma foto local e PDF digitalizado sem enviar imagens", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await register(page, "bistro-ocr", "Bistrô OCR");
+  await page.getByRole("link", { name: "Produtos e categorias" }).click();
+  await page.getByLabel("Formato").selectOption("pdf");
+  await page.getByText("Extrair texto de PDF ou imagem", { exact: true }).click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 950; canvas.height = 180;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black"; ctx.font = "56px Arial"; ctx.fillText("Pizza da casa R$ 39,90", 30, 110);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const external: string[] = [];
+  const origin = new URL(page.url()).origin;
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.getByLabel("Foto ou captura de tela").setInputFiles({
+    name: "cardapio.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await expect(page.getByLabel("Texto para revisão")).toHaveValue(/Pizza da casa.*39,90/i, { timeout: 20_000 });
+
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 950; canvas.height = 180;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black"; ctx.font = "56px Arial"; ctx.fillText("Canja R$ 15,90", 30, 110);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  const image = Buffer.from(jpeg, "base64").toString("hex") + ">";
+  const drawing = "q 950 0 0 180 0 0 cm /Photo Do Q";
+  const scanned = assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 950 180] /Resources << /XObject << /Photo 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`,
+    `<< /Type /XObject /Subtype /Image /Width 950 /Height 180 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${image.length} >>\nstream\n${image}\nendstream`,
+  ]);
+  await page.getByLabel("PDF com texto selecionável").setInputFiles({ name: "cardapio.pdf", mimeType: "application/pdf", buffer: scanned });
+  await expect(page.getByLabel("Texto para revisão")).toHaveValue(/Canja.*15,90/i, { timeout: 20_000 });
+  expect(external).toEqual([]);
 });

@@ -25,7 +25,7 @@ export async function importCatalog(slug: string, previous: CsvState, form: Form
   }
   const file = form.get("csv");
   if (!(file instanceof File) || !file.size || file.size > csvLimitBytes) return { error: "Escolha um arquivo de até 128 KiB após a extração." };
-  const source = z.enum(["csv", "pdf", "json", "xlsx"]).catch("csv").parse(form.get("source"));
+  const source = z.enum(["csv", "pdf", "json", "xlsx", "photo", "text"]).catch("csv").parse(form.get("source"));
   const result = readSmartCatalog(await file.text(), source);
   if ("error" in result) return { error: result.error };
   const digest = source + ":" + catalogImportDigest(result.values);
